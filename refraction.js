@@ -1,0 +1,122 @@
+// A local displacement field moves over the real type and pictures. No duplicate
+// text layers, rasterised fonts or reads from the artwork are required.
+(()=>{
+ const fine=matchMedia('(any-hover:hover) and (any-pointer:fine)');
+ const reduce=matchMedia('(prefers-reduced-motion:reduce)');
+ const cursor=document.querySelector('#cursor');
+ const media='[data-cursor],.tiles .entry img,.peek,.next img,.essay img,.bio img';
+ const type='.identity,.statement h2,.aside h3,.summary,.choices a,.archive h1,.list .entry h2,.caseTitle,.chapter header,.brief>div:first-child,.outro,.next h2,.contact h2';
+ const active=media+','+type;
+ const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ svg.setAttribute('width',0);svg.setAttribute('height',0);svg.setAttribute('aria-hidden','true');
+ svg.style.position='fixed';
+ svg.innerHTML=`<defs>
+ <filter id="paper-lens" x="-12%" y="-32%" width="124%" height="164%" color-interpolation-filters="sRGB">
+  <feFlood flood-color="#808080" result="zero"/>
+  <feImage preserveAspectRatio="none" result="field"/>
+  <feComposite in="field" in2="zero" operator="over"/>
+  <feColorMatrix type="matrix" result="flow"/>
+  <feDisplacementMap in="SourceGraphic" in2="flow" xChannelSelector="R" yChannelSelector="G" scale="0" result="sharp"/>
+  <feDisplacementMap in="SourceGraphic" in2="flow" xChannelSelector="R" yChannelSelector="G" scale="0" result="echo"/>
+  <feComposite in="sharp" in2="echo" operator="arithmetic" k2=".72" k3=".28"/>
+ </filter></defs>`;
+ document.body.append(svg);
+ const field=svg.querySelector('feImage'),rotate=svg.querySelector('feColorMatrix'),[warp,echo]=svg.querySelectorAll('feDisplacementMap');
+ let ready=false;
+ function prepare(){
+   const canvas=document.createElement('canvas'),n=256;
+   canvas.width=canvas.height=n;
+   const ctx=canvas.getContext('2d'),tex=ctx.createImageData(n,n);
+   // R/G are the curved lens. B is the drag profile, rotated toward the
+   // instantaneous direction of travel in the filter's colour matrix.
+   for(let i=0;i<n*n;i++){
+     const x=(i%n+.5)*2/n-1,y=(Math.floor(i/n)+.5)*2/n-1;
+     const q=x*x+y*y,r=Math.sqrt(q),a=Math.max(0,1-q)**3;
+     const wake=Math.sin(17*r-1.4+2.1*x-.8*y)*a;
+     const lens=(-1.28+.28*Math.cos(12*r))*a;
+     tex.data.set([128+255*(lens*x+.047*wake),128+255*(lens*y+.034*wake),
+        128+124*a*(.78+.21*Math.cos(12*r+1.8*y)),255],i*4);
+   }
+   ctx.putImageData(tex,0,0);field.setAttribute('href',canvas.toDataURL());ready=true;
+ }
+ let target=null,frame=0,last=0,move=0,x=0,y=0,cx=0,cy=0,vx=0,vy=0,force=0;
+ let inside=false,photo=false,radius=0,amplitude=0;
+ const now=()=>performance.now();
+ function reset(){
+   cancelAnimationFrame(frame);frame=0;last=0;force=0;
+   if(target)target.classList.remove('refracting','under-pen');
+   cursor.classList.remove('visible','action');
+   target=null;inside=false;
+ }
+ function paint(){
+   frame=0;
+   if(!target?.isConnected||document.hidden||document.querySelector('dialog[open]'))return reset();
+   const t=now(),dt=last?Math.max(1,Math.min(50,t-last)):16;last=t;
+   const age=t-move;
+   const goal=inside?Math.exp(-Math.max(0,age-90)/175):0;
+   force+=(goal-force)*(1-Math.exp(-dt/(goal>force?58:112)));
+   const catchup=1-Math.exp(-dt/66);
+   const dx=(x-cx)*catchup,dy=(y-cy)*catchup;
+   vx+=(dx/dt-vx)*(1-Math.exp(-dt/77));
+   vy+=(dy/dt-vy)*(1-Math.exp(-dt/77));
+   cx+=dx;cy+=dy;
+   if(age>1120||(force<.012&&goal<.01)){
+     target.classList.remove("refracting");force=0;last=0;vx=vy=0;
+     if(!inside)reset();
+     return;
+   }
+   const b=target.getBoundingClientRect();
+   const sx=target.offsetWidth/b.width,sy=target.offsetHeight/b.height;
+   if(!isFinite(sx+sy)||!sx||!sy)return reset();
+   const speed=Math.hypot(vx,vy),k=Math.min(1.13,.96*speed)/(speed||1);
+   const ax=-vx*k,ay=-vy*k;
+   const radiusNow=radius*(.94+.12*force+.15*Math.min(1,speed));
+   field.setAttribute('x',((cx-b.left-radiusNow)*sx).toFixed(2));
+   field.setAttribute('y',((cy-b.top-radiusNow)*sy).toFixed(2));
+   field.setAttribute('width',(2*radiusNow*sx).toFixed(2));
+   field.setAttribute('height',(2*radiusNow*sy).toFixed(2));
+   const offset=d=>.5-(1+d)*128/255;
+   rotate.setAttribute('values',[1,0,ax,0,offset(ax),0,1,ay,0,offset(ay),0,0,0,0,0,0,0,0,1,0].join(' '));
+   const strength=amplitude*force*(.58+.45*Math.min(1,speed));
+   warp.setAttribute('scale',strength.toFixed(2));
+   echo.setAttribute('scale',(strength*(photo?.88:1-.55*Math.min(1,speed))).toFixed(2));
+   target.classList.add('refracting');
+   frame=requestAnimationFrame(paint);
+ }
+ function leave(){
+   if(!target||!inside)return;
+   inside=false;target.classList.remove('under-pen');
+   cursor.classList.remove('visible','action');
+   if(!frame)reset();
+ }
+ function track(e){
+   if(e.pointerType!=='mouse'||!fine.matches||reduce.matches||e.buttons)return reset();
+   const hit=e.target instanceof Element?e.target:document.elementFromPoint(e.clientX,e.clientY);
+   const el=hit?.closest(active);
+   if(!el||hit.closest('.line,dialog')||!CSS.supports('filter','url(#paper-lens)'))return leave();
+   if(!ready)prepare();
+   const t=now();
+   if(el!==target){
+     reset();target=el;photo=el.matches(media);
+     const rect=el.getBoundingClientRect();
+     const size=Math.min(rect.width,Math.max(rect.height*1.5,85));
+     radius=photo?Math.min(247,size*.56,innerWidth*.19):Math.min(199,Math.max(78,size*.73),innerWidth*.16);
+     amplitude=photo?radius*.41:Math.min(49,radius*.215);
+     const title=el.dataset.cursor||'';
+     cursor.textContent=title;
+
+   }
+   if(!inside||t-move>290||Math.hypot(x-e.clientX,y-e.clientY)>innerWidth*.45){cx=e.clientX;cy=e.clientY;vx=vy=0}
+   x=e.clientX;y=e.clientY;inside=true;move=t;
+   el.classList.add('under-pen');
+   cursor.style.transform='translate3d('+x+'px,'+y+'px,0)';
+   cursor.classList.toggle('action',!!el.dataset.cursor);
+   cursor.classList.add('visible');
+   if(!frame)frame=requestAnimationFrame(paint);
+ }
+ document.addEventListener('pointermove',track,{passive:true});
+ document.addEventListener('pointerout',e=>{if(!e.relatedTarget)reset()});
+ for(const event of ['pointerdown','pointercancel','keydown','scroll','resize','blur','hashchange','pagehide'])window.addEventListener(event,reset,{passive:true});
+ document.addEventListener('visibilitychange',reset);
+ reduce.addEventListener('change',reset);fine.addEventListener('change',reset);
+})();
