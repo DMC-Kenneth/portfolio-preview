@@ -12,17 +12,18 @@
    clients:16,projects:14,contact:16
  };
  const images=reliefSheets.map(url=>{const im=new Image();im.src=url;return im});
- window.plasterReady=images[0].decode().catch(()=>{});
+ window.plasterReady=Promise.all([images[0].decode().catch(()=>{}),window.castsReady]);
  const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
  function ease(t){t=clamp(t);return t*t*(3-2*t)}
- const ttl=3040;
+ const ttl=2940;
  function press(x){
    x=clamp(x);
    return x*x*x*(10+x*(6*x-15));
  }
+ let gesture=null,brushes=[],loaded=false;
  let lightX=0,lightY=0,frameTime=0;
  let panels=[],samples=[],last=null,raf=0,measureFrame=0,cleared=true;
- let width,height,ratio,mw,mh,mask,stamp,kernel,renderer;
+ let width,height,ratio,mw,mh,mask,renderer;
  let minX,minY,maxX,maxY;
  // Project sections are measured on navigation, font load and layout changes,
  // never once per scroll event. A long gallery has its own sequence of panels.
@@ -62,7 +63,7 @@
  }
  function scheduleLayout(){if(!measureFrame)measureFrame=requestAnimationFrame(layout)}
  function clear(){
-   samples=[];last=null;frameTime=0;
+   samples=[];last=null;frameTime=0;gesture=null;
    if(raf)cancelAnimationFrame(raf);
    raf=0;cleared=true;
    stage.style.visibility='hidden';
@@ -75,35 +76,38 @@
    const cell=Math.max(3.5,width/430);
    mw=Math.ceil(width/cell);mh=Math.ceil(height/cell);
    mask=new Uint8Array(mw*mh);
-   const radius=clamp(Math.min(height,width)*(touchScreen.matches?.365:.284),119,328);
-   stamp=Math.ceil(radius/cell);
-   const side=stamp*2+1;
-   kernel=new Uint8Array(side*side);
-   for(let y=-stamp;y<=stamp;y++)for(let x=-stamp;x<=stamp;x++){
-     const r=Math.hypot(x,y)/stamp;
-     kernel[(y+stamp)*side+x+stamp]=Math.round(255*(1-ease((r-.115)/.885)));
-   }
+   const radius=clamp(Math.min(height,width)*(touchScreen.matches?.409:.317),128,348);
+   // Three reusable kernels avoid per-pixel distance calculations in a stroke.
+   brushes=[1,1.19,touchScreen.matches?1.61:1.46].map(scale=>{
+     const stamp=Math.ceil(scale*radius/cell),stride=stamp*2+1;
+     const kernel=new Uint8Array(stride*stride);
+     for(let y=-stamp;y<=stamp;y++)for(let x=-stamp;x<=stamp;x++){
+       const r=Math.hypot(x,y)/stamp;
+       kernel[(y+stamp)*stride+x+stamp]=Math.round(255*(1-press((r-.068)/.932)));
+     }
+     return {stamp,stride,kernel}
+   });
    try{renderer?.resize()}catch(error){
      console.warn('Unable to start WebGL mesh',error);fallback();return
    }
    scheduleLayout();
  }
- function record(x,y){
+ function record(x,y,weight=0){
    if(reduced.matches||document.hidden||document.body.classList.contains('modal'))return;
    const t=performance.now(),offset=scrollY;
    const gap=last?Math.hypot(x-last.x,y-last.y):Infinity;
    if(!last){lightX=x;lightY=y}
-   if(gap===0||gap<2&&last&&t-last.t<52)return;
-   const start=last&&t-last.t<115&&gap<width*.65&&Math.abs(offset-last.offset)<height*.30?last:null;
+   if(weight!==2&&(gap===0||gap<2&&last&&t-last.t<52))return;
+   const start=weight!==2&&last&&t-last.t<115&&gap<width*.65&&Math.abs(offset-last.offset)<height*.30?last:null;
    const length=start?Math.hypot(x-start.x,y+offset-start.y-start.offset):0;
-   const steps=start?clamp(Math.ceil(length/16),1,40):1;
+   const steps=start?clamp(Math.ceil(length/12),1,40):1;
    const from=start||{x,y,t,offset};
    for(let i=1;i<=steps;i++){
      const f=i/steps;
      const px=from.x+f*(x-from.x),py=from.y+from.offset+f*(y+offset-from.y-from.offset);
      const prev=samples.at(-1);
-     if(!prev||Math.abs(px-prev.x)+Math.abs(py-prev.y)>5||t-prev.t>40)
-       samples.push({x:px,y:py,t:from.t+f*(t-from.t)});
+     if(weight===2||!prev||Math.abs(px-prev.x)+Math.abs(py-prev.y)>5||t-prev.t>40)
+       samples.push({x:px,y:py,weight,t:from.t+f*(t-from.t)});
    }
    last={x,y,t,offset};
    // Decimate the old part of fast, high-frequency strokes without cutting
@@ -115,18 +119,20 @@
  // quickly have the same depth, with a separate time envelope along the path.
  function paint(now,offset){
    mask.fill(0);minX=mw;maxX=0;minY=mh;maxY=0;
-   const stride=stamp*2+1;
+
    let priorX=-1e5,priorY=-1e5,priorGain=-1;
    for(const p of samples){
+     const {stamp,stride,kernel}=brushes[p.weight];
      const age=now-p.t;
+     const spread=p.weight===2;
      // The centre lifts before the skirt. The skirt subsides first.
-     const gain=ease(age/472)*(1-press((age-477)/(ttl-477)));
-     const edge=ease((age-62)/561)*(1-ease((age-568)/(ttl-681)));
+     const gain=press(age/(spread?490:336))*(1-press((age-510)/(ttl-510)));
+     const edge=press((age-32)/(spread?690:478))*(1-press((age-575)/(ttl-515)));
      if(gain<.002)continue;
      const fx=mw*p.x/width-.5,cx=Math.floor(fx),sub=fx-cx;
      const fy=mh*(p.y-offset)/height-.5,cy=Math.floor(fy),frac=fy-cy;
      if(cy+stamp<0||cy-stamp>=mh)continue;
-     if(Math.abs(cx-priorX)+Math.abs(cy-priorY)<4&&Math.abs(gain-priorGain)<.065)continue;
+     if(!p.weight&&Math.abs(cx-priorX)+Math.abs(cy-priorY)<4&&Math.abs(gain-priorGain)<.065)continue;
      priorX=cx;priorY=cy;priorGain=gain;
      const left=Math.max(0,cx-stamp),right=Math.min(mw,cx+stamp+2);
      const top=Math.max(0,cy-stamp),bottom=Math.min(mh,cy+stamp+2);
@@ -151,14 +157,14 @@
    while(samples.length&&now-samples[0].t>=ttl)samples.shift();
    if(!samples.length||document.hidden||reduced.matches){clear();return}
    const offset=scrollY;
-   const follow=1-Math.exp(-Math.min(80,frameTime?Math.max(0,now-frameTime):16)/93);
+   const follow=1-Math.exp(-Math.min(80,frameTime?Math.max(0,now-frameTime):16)/99);
    lightX+=(last.x-lightX)*follow;
    lightY+=(last.y-lightY)*follow;
    frameTime=now;
    paint(now,offset);
    const dark=document.body.classList.contains('open');
    const layers=dark?[{a:offset,b:offset+height,id:0,hero:true,variant:0}]:panels;
-   if(maxX>minX&&maxY>minY){
+   if(loaded&&maxX>minX&&maxY>minY){
      renderer.begin(dark);
      for(const panel of layers){
        const {a,b,id,hero,variant,side}=panel;
@@ -199,7 +205,7 @@
      if(!raf&&!document.hidden)carvings.upload(queue.shift());
      if(queue.length&&!raf&&!document.hidden)schedule(prepare);
    }
-   schedule(prepare);
+   window.castsReady.then(ok=>{if(ok)schedule(prepare)});
    let landing=null;
    // The desert is a closed, solid plinth. Animals have independent
    // proportions and keep their silhouettes when the viewport is narrow.
@@ -212,12 +218,12 @@
      const z=Math.min(1.05,zoom);
      const models=[
        [2,[width*.5,y0+span*.5,1],field,Math.min(.49,field*.442,Math.min(width,height)/1090)],
-       [0,[width*(portrait?.45:.255),y0+h*(portrait?.746:.629),11*z],zoom*(portrait?.94:1),.27*z],
-       [1,[width*(portrait?.5:.722),y0+h*(portrait?.204:.299),36*z],zoom*(portrait?.88:.879),.268*z]
+       [0,[width*(portrait?.448:.251),y0+h*(portrait?.73:.64),15*z],zoom*(portrait?.923:1.015),.317*z],
+       [1,[width*(portrait?.5:.737),y0+h*(portrait?.208:.285),50*z],zoom*(portrait?.838:.907),.276*z]
      ];
      // Cull complete meshes outside the current stroke and keep the same
      // list in both passes, so invisible objects cannot cast phantom shadows.
-     const bounds=[[-229,-256,298,235],[-373,-260,375,307],[-723,-481,723,481]];
+     const bounds=[[-226,-267,312,243],[-373,-260,375,307],[-723,-481,723,481]];
      const items=models.filter(([id,[cx,cy],scale])=>{
        const [l,t,r,b]=bounds[id];
        return cx+r*scale>minX*width/mw-3&&cx+l*scale<maxX*width/mw+3&&
@@ -480,9 +486,6 @@ void main(){
        gl.deleteTexture(textures[k+3]);textures[k+3]=null;
      }
    }).catch(()=>{}));
-   images.forEach((im,i)=>im.decode().then(()=>{
-     if(i===0&&!reduced.matches)(window.requestIdleCallback||setTimeout)(()=>{if(!gl.isContextLost())for(const k of [0,1,2])carvings.upload(k)});
-   }).catch(()=>{}));
    // Prepare the next themes before they reach the viewport. Idle pages
    // and reduced-motion visitors do not pay for distant panels.
    const pending=new Set();
@@ -524,6 +527,34 @@ void main(){
    const field=create(gl.TEXTURE2),depth=create(gl.TEXTURE3);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
+   const castSurface=create(gl.TEXTURE4),reliefFB=gl.createFramebuffer(),zbuf=gl.createRenderbuffer();
+   const finish=makeProgram("precision highp float;\nprecision highp sampler2D;\nuniform sampler2D castSurface;\nuniform float density;\nuniform bool black;\nout vec4 color;\n// Shade the fine crevice where the rising cast meets its paper backing.\n// Channels are radiance, height, cast ID and coverage, all from the same eye.\nvoid main(){\n vec2 px=1./vec2(textureSize(castSurface,0)),uv=gl_FragCoord.xy*px;\n vec4 c=texture(castSurface,uv);\n if(c.a<.004)discard;\n vec2 d=px*clamp(.78*density,.85,1.6);\n vec4 e=texture(castSurface,uv+vec2(d.x,0.)),w=texture(castSurface,uv-vec2(d.x,0.));\n vec4 n=texture(castSurface,uv+vec2(0.,d.y)),s=texture(castSurface,uv-vec2(0.,d.y));\n vec4 diff=(vec4(e.g,w.g,n.g,s.g)-c.g)*96.;\n float close=dot(smoothstep(vec4(.84),vec4(5.6),diff),vec4(.25));\n float shadow=0.;\n const vec2 rays[8]=vec2[8](vec2(.32,.13),vec2(-.38,.21),vec2(-.12,-.41),vec2(.16,.52),\n   vec2(.62,-.26),vec2(-.67,-.39),vec2(.49,.73),vec2(-.47,.88));\n for(int i=0;i<8;i++){\n    vec4 tap=texture(castSurface,uv+px*(9.*density)*rays[i]);\n    float height=(tap.g-c.g)*96.;\n    shadow+=smoothstep(1.6,11.,height)*tap.a;\n }\n float ao=.093*close+.019*shadow;\n // Subpixel edge smoothing, leaving the broad planes of plaster untouched.\n vec4 a=vec4(e.a,w.a,n.a,s.a);\n float avg=dot(vec4(e.r,w.r,n.r,s.r),a)/max(.001,dot(a,vec4(1.)));\n float edge=smoothstep(.025,.21,max(max(abs(e.r-w.r),abs(n.r-s.r)),abs(avg-c.r)));\n float luminance=mix(c.r,avg,.34*edge)-ao*c.a*(black?.55:1.);\n float dust=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;\n luminance+=dust*(black?.009:.017)*c.a;\n color=vec4((vec3(luminance)+vec3(.004,.002,-.008))*c.a,c.a);\n}\n");
+   const finishLoc=uniforms(finish,'castSurface density black');
+   function allocateCast(){
+     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,castSurface);
+     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,surface.width,surface.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+     gl.bindRenderbuffer(gl.RENDERBUFFER,zbuf);
+     gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,surface.width,surface.height);
+     gl.bindFramebuffer(gl.FRAMEBUFFER,reliefFB);
+     gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,castSurface,0);
+     gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,zbuf);
+     if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw Error('Cast buffer incomplete');
+     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+   }
+   function finishCast(){
+     gl.bindVertexArray(null);gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+     gl.disable(gl.DEPTH_TEST);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+     gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,castSurface);
+     gl.useProgram(finish);gl.uniform1i(finishLoc.castSurface,4);
+     gl.uniform1f(finishLoc.density,ratio);gl.uniform1i(finishLoc.black,night);
+     const x0=Math.max(0,Math.floor(minX/mw*surface.width)-42);
+     const y0=Math.max(0,Math.floor((1-maxY/mh)*surface.height)-42);
+     const x1=Math.min(surface.width,Math.ceil(maxX/mw*surface.width)+42);
+     const y1=Math.min(surface.height,Math.ceil((1-minY/mh)*surface.height)+42);
+     gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);
+     gl.drawArrays(gl.TRIANGLES,0,3);gl.disable(gl.SCISSOR_TEST);
+     gl.enable(gl.DEPTH_TEST);
+   }
    const modelFB=gl.createFramebuffer(),lightFB=gl.createFramebuffer();
    const half=!!gl.getExtension('EXT_color_buffer_float');
    let sw,sh,step,origins,night,hasPaper;
@@ -570,8 +601,13 @@ void main(){
    }
    function renderMesh(){
      const count=hasPaper?patches():0,unit=Math.min(height,width);
-     const source=[lightX-unit*.182,lightY-unit*.267,unit*.274+49];
-     const focus=[width*.5+(lightX-width*.5)*.51,height*.5+(lightY-height*.5)*.45,Math.max(width,height)*2.6];
+     // Follow the moving hand with a high, broad key. Offset it from the
+     // advancing edge so relief is visible even directly under a fingertip.
+     // A large softbox slightly ahead of the hand. Grazing light
+     // crosses the cast as the pointer changes direction.
+     const ax=clamp((last.x-lightX)/unit,-.22,.22),ay=clamp((last.y-lightY)/unit,-.22,.22);
+     const source=[lightX+unit*(ax*.22-.192),lightY+unit*(ay*.22-.233),unit*.211+51];
+     const focus=[width*.5+(lightX-width*.5)*.58,height*.5+(lightY-height*.5)*.51,Math.max(width,height)*2.6];
      const sculpt=landing&&{...landing,size:[width,height],light:source,view:focus,dark:night};
      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
      gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LESS);
@@ -586,12 +622,12 @@ void main(){
      if(sculpt)carvings.draw(true,sculpt);
      gl.bindVertexArray(mesh);
      // Render the relief through a second perspective camera.
-     gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+     gl.bindFramebuffer(gl.FRAMEBUFFER,sculpt?reliefFB:null);
      gl.viewport(0,0,surface.width,surface.height);
      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
 
      gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,depth);
-     if(sculpt)carvings.draw(false,sculpt);
+     if(sculpt){carvings.draw(false,sculpt);finishCast()}
      if(!count){gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);return}
      // Keep self-occlusion within each material, then feather the incoming
      // paper over the solid dune. Never compare two unrelated depth fields.
@@ -617,7 +653,7 @@ void main(){
    return {
      resize(){
        // Preserve detail on small screens and cap the cost on 4K displays.
-       const scale=Math.min(1.4,Math.sqrt(2250000/(width*height)));
+       const scale=Math.min(1.4,Math.sqrt((touchScreen.matches?1410000:2250000)/(width*height)));
        sw=Math.round(width*scale);sh=Math.round(height*scale);
        step=Math.max(2,Math.ceil(Math.sqrt(width*height/430000)*2)*.5);
        const span=cells*step;
@@ -631,7 +667,7 @@ void main(){
        target(modelFB,field,gl.COLOR_ATTACHMENT0);
        gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,depth);
        gl.texImage2D(gl.TEXTURE_2D,0,gl.DEPTH_COMPONENT24,sw,sh,0,gl.DEPTH_COMPONENT,gl.UNSIGNED_INT,null);
-       target(lightFB,depth,gl.DEPTH_ATTACHMENT);
+       target(lightFB,depth,gl.DEPTH_ATTACHMENT);allocateCast();
      },
      begin(dark){
        night=dark;landing=null;hasPaper=false;
@@ -717,7 +753,7 @@ void main(){
    };
  }
  function fallback(){
-   const replacement=document.createElement('canvas');surface.replaceWith(replacement);
+   loaded=true;const replacement=document.createElement('canvas');surface.replaceWith(replacement);
    surface=replacement;renderer=cpu();stage.dataset.render='canvas';resize();
  }
  try{
@@ -726,6 +762,11 @@ void main(){
    stage.dataset.render=gl?'sculpture':'canvas';
    if(gl)surface.addEventListener('webglcontextlost',fallback,{once:true});
  }catch(error){console.warn('Using canvas relief',error);fallback()}
+ window.castsReady.then(ok=>{
+   if(!ok&&stage.dataset.render==='sculpture')fallback();
+   loaded=true;
+   stage.dataset.quality=typeof sculptures==='undefined'?'fallback':sculptures[0][1]<30000?'light':'full';
+ });
  resize();
  new ResizeObserver(scheduleLayout).observe(page);
  // On mechanical wheels, render only after this frame's scroll integrator.
@@ -740,16 +781,33 @@ void main(){
      resizeTimer=setTimeout(()=>{if(height!==innerHeight)resize()},280);
    }else resize();
  },{passive:true});
+ const clearPress=()=>{gesture=null};
+ const paper=e=>e.target instanceof Element&&e.target.closest('.hero')&&
+   !e.target.closest('a,button,input,dialog')&&!document.body.matches('.open,.modal');
  addEventListener('pointermove',e=>{
-   if(e.pointerType!=='touch')record(e.clientX,e.clientY);
+   if(gesture?.id===e.pointerId&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9)gesture.moved=true;
+   if(e.pointerType!=='touch'){
+     const pressed=!!(gesture&&e.buttons===1&&paper(e));
+     record(e.clientX,e.clientY,pressed?1:0);
+   }
  },{passive:true});
  addEventListener('touchmove',e=>{
    const t=e.touches[0];
    if(t&&e.touches.length===1&&!e.target.closest('button,a,input,dialog'))record(t.clientX,t.clientY);
  },{passive:true});
  addEventListener('pointerdown',e=>{
-   if(e.pointerType==='touch'&&e.isPrimary&&!e.target.closest('a,button,input,dialog'))record(e.clientX,e.clientY);
+   clearPress();
+   if(!e.isPrimary||e.button!==0||reduced.matches||e.target.closest('a,button,input,dialog'))return;
+   if(paper(e))gesture={x:e.clientX,y:e.clientY,id:e.pointerId,time:performance.now(),offset:scrollY};
+   if(e.pointerType==='touch'||gesture)record(e.clientX,e.clientY);
  },{passive:true});
+ addEventListener('pointerup',e=>{
+   const g=gesture;clearPress();
+   if(!g||g.id!==e.pointerId||g.moved||!paper(e)||Math.abs(scrollY-g.offset)>6||
+      Math.hypot(e.clientX-g.x,e.clientY-g.y)>9||performance.now()-g.time>480)return;
+   record(g.x,g.y,2);
+ },{passive:true});
+ for(const ev of ['pointercancel','blur','pagehide'])addEventListener(ev,clearPress);
  document.addEventListener('visibilitychange',clear);
  reduced.addEventListener('change',clear);
 })();

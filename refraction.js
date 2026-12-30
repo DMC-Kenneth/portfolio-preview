@@ -14,15 +14,39 @@
  <filter id="paper-lens" x="-12%" y="-32%" width="124%" height="164%" color-interpolation-filters="sRGB">
   <feFlood flood-color="#808080" result="zero"/>
   <feImage preserveAspectRatio="none" result="field"/>
-  <feComposite in="field" in2="zero" operator="over"/>
+  <feComposite in="field" in2="zero" operator="over" result="mapped"/>
   <feColorMatrix type="matrix" result="flow"/>
   <feDisplacementMap in="SourceGraphic" in2="flow" xChannelSelector="R" yChannelSelector="G" scale="0" result="sharp"/>
   <feDisplacementMap in="SourceGraphic" in2="flow" xChannelSelector="R" yChannelSelector="G" scale="0" result="echo"/>
-  <feComposite in="sharp" in2="echo" operator="arithmetic" k2=".72" k3=".28"/>
+  <feComposite in="sharp" in2="echo" operator="arithmetic" k2=".8" k3=".2" result="ink"/>
+  <feColorMatrix in="mapped" type="matrix" result="pressure"/>
+  <feComposite in="ink" in2="pressure" operator="out" result="cut"/>
+  <feComposite in="pressure" in2="ink" operator="in" result="bevel"/>
+  <feOffset in="bevel" dx="1" dy="1" result="glint"/>
+  <feMerge><feMergeNode in="glint"/><feMergeNode in="cut"/></feMerge>
  </filter></defs>`;
  document.body.append(svg);
  const field=svg.querySelector('feImage'),rotate=svg.querySelector('feColorMatrix'),[warp,echo]=svg.querySelectorAll('feDisplacementMap');
- let ready=false;
+ const pressure=svg.querySelector('[result="pressure"]'),glint=svg.querySelector('feOffset');
+ let ready=false,pen=null,idle;
+ function hide(){
+   clearTimeout(idle);
+   pen?.classList.remove('under-pen');
+   pen=null;cursor.classList.remove('visible','action');
+ }
+ function show(el,e){
+   if(pen!==el){
+     pen?.classList.remove('under-pen');
+     pen=el;
+     cursor.textContent=el.dataset.cursor||'';
+     cursor.classList.toggle('action',!!el.dataset.cursor);
+     pen.classList.add('under-pen');
+   }
+   cursor.style.transform='translate3d('+e.clientX+'px,'+e.clientY+'px,0)';
+   cursor.classList.add('visible');
+   clearTimeout(idle);
+   if(el.matches('.hero'))idle=setTimeout(hide,1470);
+ }
  function prepare(){
    const canvas=document.createElement('canvas'),n=256;
    canvas.width=canvas.height=n;
@@ -42,10 +66,10 @@
  let target=null,frame=0,last=0,move=0,x=0,y=0,cx=0,cy=0,vx=0,vy=0,force=0;
  let inside=false,photo=false,radius=0,amplitude=0;
  const now=()=>performance.now();
- function reset(){
+ function reset(){hide();release()}
+ function release(){
    cancelAnimationFrame(frame);frame=0;last=0;force=0;
-   if(target)target.classList.remove('refracting','under-pen');
-   cursor.classList.remove('visible','action');
+   if(target)target.classList.remove('refracting');
    target=null;inside=false;
  }
  function paint(){
@@ -55,20 +79,20 @@
    const age=t-move;
    const goal=inside?Math.exp(-Math.max(0,age-90)/175):0;
    force+=(goal-force)*(1-Math.exp(-dt/(goal>force?58:112)));
-   const catchup=1-Math.exp(-dt/66);
+   const catchup=1-Math.exp(-dt/54);
    const dx=(x-cx)*catchup,dy=(y-cy)*catchup;
-   vx+=(dx/dt-vx)*(1-Math.exp(-dt/77));
-   vy+=(dy/dt-vy)*(1-Math.exp(-dt/77));
+   vx+=(dx/dt-vx)*(1-Math.exp(-dt/69));
+   vy+=(dy/dt-vy)*(1-Math.exp(-dt/69));
    cx+=dx;cy+=dy;
    if(age>1120||(force<.012&&goal<.01)){
      target.classList.remove("refracting");force=0;last=0;vx=vy=0;
-     if(!inside)reset();
+     if(!inside)release();
      return;
    }
    const b=target.getBoundingClientRect();
    const sx=target.offsetWidth/b.width,sy=target.offsetHeight/b.height;
    if(!isFinite(sx+sy)||!sx||!sy)return reset();
-   const speed=Math.hypot(vx,vy),k=Math.min(1.13,.96*speed)/(speed||1);
+   const speed=Math.hypot(vx,vy),k=Math.min(1.05,.95*speed)/(speed||1);
    const ax=-vx*k,ay=-vy*k;
    const radiusNow=radius*(.94+.12*force+.15*Math.min(1,speed));
    field.setAttribute('x',((cx-b.left-radiusNow)*sx).toFixed(2));
@@ -79,39 +103,43 @@
    rotate.setAttribute('values',[1,0,ax,0,offset(ax),0,1,ay,0,offset(ay),0,0,0,0,0,0,0,0,1,0].join(' '));
    const strength=amplitude*force*(.58+.45*Math.min(1,speed));
    warp.setAttribute('scale',strength.toFixed(2));
-   echo.setAttribute('scale',(strength*(photo?.88:1-.55*Math.min(1,speed))).toFixed(2));
+   echo.setAttribute('scale',(strength*(photo?.88:1-.41*Math.min(1,speed))).toFixed(2));
+   // Blue is the local brush pressure. Lift the ink just within the moving
+   // spot and leave a narrow, illuminated edge opposite the dragging hand.
+   const fade=force*(photo?.36:.93)*(.52+.87*Math.min(speed,1));
+   pressure.setAttribute('values',[0,0,0,0,.986,0,0,0,0,.979,0,0,0,0,.965,0,0,fade,0,-128/255*fade].join(' '));
+   glint.setAttribute('dx',(.7+ax*strength*.24).toFixed(2));
+   glint.setAttribute('dy',(1.1+ay*strength*.24).toFixed(2));
    target.classList.add('refracting');
    frame=requestAnimationFrame(paint);
  }
  function leave(){
    if(!target||!inside)return;
-   inside=false;target.classList.remove('under-pen');
-   cursor.classList.remove('visible','action');
-   if(!frame)reset();
+   inside=false;
+   if(!frame)release();
  }
  function track(e){
-   if(e.pointerType!=='mouse'||!fine.matches||reduce.matches||e.buttons)return reset();
+   if(e.pointerType!=='mouse'||!fine.matches||reduce.matches)return reset();
    const hit=e.target instanceof Element?e.target:document.elementFromPoint(e.clientX,e.clientY);
+   if(e.buttons&&!hit?.closest('.hero'))return reset();
    const el=hit?.closest(active);
-   if(!el||hit.closest('.line,dialog')||!CSS.supports('filter','url(#paper-lens)'))return leave();
+   const zone=hit?.closest('.hero')||el;
+   if(!zone||hit.closest('.line,dialog,.down')||!CSS.supports('filter','url(#paper-lens)')){
+     hide();return leave()
+   }
+   show(zone,e);
+   if(!el)return leave();
    if(!ready)prepare();
    const t=now();
    if(el!==target){
-     reset();target=el;photo=el.matches(media);
+     release();target=el;photo=el.matches(media);
      const rect=el.getBoundingClientRect();
      const size=Math.min(rect.width,Math.max(rect.height*1.5,85));
-     radius=photo?Math.min(247,size*.56,innerWidth*.19):Math.min(199,Math.max(78,size*.73),innerWidth*.16);
-     amplitude=photo?radius*.41:Math.min(49,radius*.215);
-     const title=el.dataset.cursor||'';
-     cursor.textContent=title;
-
+     radius=photo?Math.min(247,size*.56,innerWidth*.19):Math.min(216,Math.max(78,size*.73),innerWidth*.16);
+     amplitude=photo?radius*.369:Math.min(49,radius*.166);
    }
    if(!inside||t-move>290||Math.hypot(x-e.clientX,y-e.clientY)>innerWidth*.45){cx=e.clientX;cy=e.clientY;vx=vy=0}
    x=e.clientX;y=e.clientY;inside=true;move=t;
-   el.classList.add('under-pen');
-   cursor.style.transform='translate3d('+x+'px,'+y+'px,0)';
-   cursor.classList.toggle('action',!!el.dataset.cursor);
-   cursor.classList.add('visible');
    if(!frame)frame=requestAnimationFrame(paint);
  }
  document.addEventListener('pointermove',track,{passive:true});

@@ -9,7 +9,7 @@
 <title>Kenneth Hang — Design, Film &amp; Animation</title>
 <meta name="description" content="Selected campaigns, moving images and graphic design by Kenneth Hang, a designer, videographer and animator in Hong Kong.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=gypsum12">
 </head>
 <body>
 <div id="load" aria-hidden="true"><img src="mark.svg" alt=""><span>Design, film &amp; animation</span><span id="percent">0</span></div>
@@ -37,13 +37,25 @@
 <form hidden name="portfolio-updates" method="POST" data-netlify="true" netlify-honeypot="company">
 <input name="company"><input type="email" name="email">
 </form>
-<script src="motifs.js"></script>
-<script src="sculptures.js"></script>
-<script src="carvings.js"></script>
-<script src="relief.js"></script>
-<script src="sizes.js"></script>
-<script src="projects.js"></script>
-<script src="app.js"></script>
-<script src="refraction.js"></script>
+<script>
+  // Only one mesh set crosses the network. The studio always loads the master.
+  window.castsReady=new Promise(resolve=>{
+    const light=matchMedia('(pointer:coarse)').matches || innerWidth<700 ||
+      navigator.connection?.saveData || navigator.deviceMemory<=4;
+    const tag=document.createElement('script');
+    tag.src=(light?'sculptures-lite.js':'sculptures.js')+'?v=gypsum12';
+    tag.onload=()=>resolve(typeof sculptures!=='undefined');
+    tag.onerror=()=>resolve(false);
+    document.head.append(tag);
+  });
+</script>
+<script src="motifs.js?v=gypsum12"></script>
+
+<script src="carvings.js?v=gypsum12"></script>
+<script src="relief.js?v=gypsum12"></script>
+<script src="sizes.js?v=gypsum12"></script>
+<script src="projects.js?v=gypsum12"></script>
+<script src="app.js?v=gypsum12"></script>
+<script src="refraction.js?v=gypsum12"></script>
 </body>
 </html>

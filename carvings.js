@@ -67,10 +67,10 @@ function createCarvings(gl){
    // relaxes, preserving a low, rolling highlight at the advancing edge.
    if(studio)normal=n;
    else{
-     float lift=pow(gain,.69);
+     float lift=pow(gain,.76);
      vec2 rolling=slope*max(0.,center.z+q.z*scale.y);
-     rolling*=.49/(1.+length(rolling)*.65);
-     vec2 surface=n.xy*pow(scale.y/scale.x,.52)*lift-n.z*rolling;
+     rolling*=.36/(1.+length(rolling)*.65);
+     vec2 surface=n.xy*pow(scale.y/scale.x,.34)*lift-n.z*rolling;
      normal=normalize(vec3(surface,n.z+(1.-lift)*.16+.0001));
    }
    ambient=occlusion;
@@ -102,7 +102,7 @@ function createCarvings(gl){
    // A second depth comparison separates a remote caster from a
    // near-contact shadow without a second shadow map.
    float gap=studio?0.:1.-texture(shadowMap,uv-vec3(0.,0.,7./(2.*rangeZ)));
-   float radius=studio?3.1:mix(1.65,kind==2?6.9:4.2,.32+.68*gap);
+   float radius=studio?2.65:mix(1.45,kind==2?9.6:5.7,.22+.78*gap);
    vec2 px=radius/vec2(textureSize(shadowMap,0));
    const vec2 disc[12]=vec2[12](vec2(.09,.12),vec2(-.29,.18),vec2(.14,-.36),
      vec2(.41,.31),vec2(-.56,-.12),vec2(.57,-.32),vec2(-.31,.61),vec2(-.09,-.69),
@@ -140,17 +140,26 @@ function createCarvings(gl){
    float speckle=chalk(local*.54);
    float pores=chalk(local*1.37+3.7);
    float plaster=chalk(local*.085);
-   vec2 grainN=vec2(speckle,chalk(local*.54+13.1))*.068*grainWeight;
-   grainN+=vec2(pores,chalk(local*1.37+7.8))*.106*small;
-   grainN+=vec2(plaster,chalk(local*.085+19.))*.047*detail;
+   vec2 grainN=vec2(speckle,chalk(local*.54+13.1))*.125*grainWeight;
+   grainN+=vec2(pores,chalk(local*1.37+7.8))*.135*small;
+   grainN+=vec2(plaster,chalk(local*.085+19.))*.065*detail;
    N=normalize(N+vec3(grainN,0.));
-   float plume=plaster*.017*detail+(pores*.034-.048*smoothstep(.30,.47,pores))*small;
+   float plume=plaster*.022*detail+(pores*.034-.048*smoothstep(.30,.47,pores))*small;
+   // A narrow ridge runs down each vane. Derivatives suppress it
+   // when a sculpted feather occupies only a few pixels.
+   if(kind==1){
+     float u=quill.x,t=quill.y;
+     float shaft=exp(-49.*u*u)*smoothstep(.12,.39,t)*(1.-smoothstep(.68,.99,t));
+     float rel=detail*(1.-smoothstep(.11,.25,fwidth(u)));
+     plume+=.042*shaft*rel;
+     N=normalize(N+vec3(dFdx(u),-dFdy(u),0.)*(23.*u*shaft*rel));
+   }
    float direct=clamp((dot(N,L)+.21)/1.21,0.,1.);
    float bounce=dot(N,normalize(vec3(.56,-.47,.82)));
-   float gloss=6.5;
+   float gloss=4.4;
    float highlight=pow(max(0.,dot(N,H)),gloss);
    float paperHighlight=pow(max(0.,H.z),gloss);
-   float key=studio?.45:(kind==2?mix(.19,.41,smoothstep(.32,.83,L.z)):.36);
+   float key=studio?.45:(kind==2?mix(.21,.46,smoothstep(.29,.8,L.z)):.4);
    float raw=direct*(1.-key*shadow);
    float edge=1.-max(0.,dot(N,V));
    float rim=.062*edge*edge*(1.-shadow)*(1.-direct);
@@ -159,21 +168,21 @@ function createCarvings(gl){
    float rough=speckle*.023*grainWeight+plume+rim;
    float tone;
    if(studio){
-     tone=.495+.447*raw+.085*bounce+.032*highlight-.365*cavity+rough;
+     tone=.466+.468*raw+.091*bounce+.029*highlight-.407*cavity+rough;
    }else{
-     float base=mix(.946,kind==2?.94:.901,depth);
-     float lit=.531*(raw-(L.z+.21)/1.21)+.094*(bounce-.746);
+     float base=mix(.967,kind==2?.951:.915,depth);
+     float lit=.662*(raw-(L.z+.21)/1.21)+.086*(bounce-.746);
      lit+=(.038)*(highlight-.86*paperHighlight)*mix(.38,1.,depth);
      lit+=.018*(1.-depth)*max(0.,dot(N,L)-L.z);
-     tone=base+lit-.306*cavity+rough;
+     tone=base+lit-.41*cavity+rough;
    }
    float v=tone>.9?.9+.098*(1.-exp(-10.2*(tone-.9))):.9-.87*(1.-exp((tone-.9)/.87));
    if(dark)v=clamp(.11+(tone-.9)*.62,.024,.42);
    float opacity=studio?1.:smoothstep(.006,.79,coverage);
    // Unlit sheet and emerging object meet at a gradual, soft edge.
-   if(!studio&&!dark)v=mix(.946,v,smoothstep(.015,.39,coverage));
+   if(!studio&&!dark)v=mix(.963,v,smoothstep(.045,.46,coverage));
    if(!studio&&opacity<.003)discard;
-   color=vec4(vec3(v+.004,v+.002,v-.008)*opacity,opacity);
+   color=studio?vec4(v+.004,v+.002,v-.008,1.):vec4(v,world.z/96.,float(kind)*.5,opacity);
  }`;
  function program(fragment){
    const p=gl.createProgram();
