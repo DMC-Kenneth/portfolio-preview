@@ -22,23 +22,35 @@ function createCarvings(gl){
  out vec3 world,local;
  out vec2 grad;
  out float coverage,side;
-uniform highp sampler2D scorpion,raven,desert;
- uniform vec2 halfSpan;
- // Each vec4 is centre.xy, uniform magnification, relief depth multiplier.
+uniform highp sampler2D scorpion,raven,desert,drift;
+ uniform vec2 halfSpan,wind;
  uniform vec4 S,R,D;
  vec2 coord(vec2 p,vec4 c,vec2 dimensions){
    return .5+(p-c.xy)/(dimensions*c.z);
  }
- vec3 decodeField(vec4 texel){
-   return vec3(dot(texel.rg,vec2(65280.,255.)/128.),(texel.ba*255.-128.)/45.);
+ vec3 decodeField(vec4 t){
+   return vec3(dot(t.rg,vec2(65280.,255.)/128.),(t.ba*255.-128.)/45.);
+ }
+ // Smooth union, with its analytic derivative. Sand can hide a toe
+ // without translating the rest of the animal or opening a seam.
+ vec3 cover(vec3 a,vec3 b){
+   float k=3.4;
+   float t=clamp(.5+.5*(b.x-a.x)/k,0.,1.);
+   float x=a.x+b.x;
+   float f=smoothstep(0.,4.5,x);
+   float df=6.*clamp(x/4.5,0.,1.)*(1.-clamp(x/4.5,0.,1.))/4.5;
+   float q=max(0.,k-abs(a.x-b.x));
+   vec3 dominant=a.x>=b.x?a:b;
+   float shoulder=q*q/(4.*k);
+   return vec3(dominant.x+f*shoulder,mix(dominant.yz,mix(a.yz,b.yz,t),f)+shoulder*df*(a.yz+b.yz));
  }
  vec3 reliefAt(vec2 p){
-   vec3 d=decodeField(textureLod(desert,coord(p,D,vec2(1440,960)),0.));
-   vec3 a=decodeField(textureLod(scorpion,coord(p,S,vec2(600)),0.));
+   vec2 uv=coord(p,S,vec2(600));
+   vec3 a=decodeField(textureLod(scorpion,uv,0.));
+   vec3 dune=decodeField(textureLod(drift,uv-wind/600.,0.));
    vec3 b=decodeField(textureLod(raven,coord(p,R,vec2(670)),0.));
-   // Sum elevations and their derivatives before lighting. No overlap
-   // tests, separate models, duplicated base planes or projected decals.
-   return d*vec3(D.z,1.,1.)*D.w+a*vec3(S.z,1.,1.)*S.w+b*vec3(R.z,1.,1.)*R.w;
+   vec3 d=decodeField(textureLod(desert,coord(p,D,vec2(1440,960))-.32*wind/vec2(1440,960),0.));
+   return d*vec3(D.z,1.,1.)*D.w+cover(a,dune)*vec3(S.z,1.,1.)*S.w+b*vec3(R.z,1.,1.)*R.w;
  }
  float elevation(vec2 p){return reliefAt(p).x;}
 
@@ -85,23 +97,35 @@ uniform highp sampler2D scorpion,raven,desert;
  const fs=`#version 300 es
  precision highp float;
  precision highp sampler2DShadow;
- uniform highp sampler2D scorpion,raven,desert;
- uniform vec2 halfSpan;
- // Each vec4 is centre.xy, uniform magnification, relief depth multiplier.
+ uniform highp sampler2D scorpion,raven,desert,drift;
+ uniform vec2 halfSpan,wind;
  uniform vec4 S,R,D;
  vec2 coord(vec2 p,vec4 c,vec2 dimensions){
    return .5+(p-c.xy)/(dimensions*c.z);
  }
- vec3 decodeField(vec4 texel){
-   return vec3(dot(texel.rg,vec2(65280.,255.)/128.),(texel.ba*255.-128.)/45.);
+ vec3 decodeField(vec4 t){
+   return vec3(dot(t.rg,vec2(65280.,255.)/128.),(t.ba*255.-128.)/45.);
+ }
+ // Smooth union, with its analytic derivative. Sand can hide a toe
+ // without translating the rest of the animal or opening a seam.
+ vec3 cover(vec3 a,vec3 b){
+   float k=3.4;
+   float t=clamp(.5+.5*(b.x-a.x)/k,0.,1.);
+   float x=a.x+b.x;
+   float f=smoothstep(0.,4.5,x);
+   float df=6.*clamp(x/4.5,0.,1.)*(1.-clamp(x/4.5,0.,1.))/4.5;
+   float q=max(0.,k-abs(a.x-b.x));
+   vec3 dominant=a.x>=b.x?a:b;
+   float shoulder=q*q/(4.*k);
+   return vec3(dominant.x+f*shoulder,mix(dominant.yz,mix(a.yz,b.yz,t),f)+shoulder*df*(a.yz+b.yz));
  }
  vec3 reliefAt(vec2 p){
-   vec3 d=decodeField(textureLod(desert,coord(p,D,vec2(1440,960)),0.));
-   vec3 a=decodeField(textureLod(scorpion,coord(p,S,vec2(600)),0.));
+   vec2 uv=coord(p,S,vec2(600));
+   vec3 a=decodeField(textureLod(scorpion,uv,0.));
+   vec3 dune=decodeField(textureLod(drift,uv-wind/600.,0.));
    vec3 b=decodeField(textureLod(raven,coord(p,R,vec2(670)),0.));
-   // Sum elevations and their derivatives before lighting. No overlap
-   // tests, separate models, duplicated base planes or projected decals.
-   return d*vec3(D.z,1.,1.)*D.w+a*vec3(S.z,1.,1.)*S.w+b*vec3(R.z,1.,1.)*R.w;
+   vec3 d=decodeField(textureLod(desert,coord(p,D,vec2(1440,960))-.32*wind/vec2(1440,960),0.));
+   return d*vec3(D.z,1.,1.)*D.w+cover(a,dune)*vec3(S.z,1.,1.)*S.w+b*vec3(R.z,1.,1.)*R.w;
  }
  float elevation(vec2 p){return reliefAt(p).x;}
 
@@ -110,6 +134,7 @@ uniform highp sampler2D scorpion,raven,desert;
  in float coverage;
  uniform vec3 eye,light;
  uniform sampler2DShadow shadowMap;
+ uniform highp sampler2D gypsum,basinA,basinB;
  uniform bool studio,dark;
 
  out vec4 color;
@@ -129,7 +154,7 @@ uniform highp sampler2D scorpion,raven,desert;
    // A second depth comparison separates a remote caster from a
    // near-contact shadow without a second shadow map.
    float gap=studio?0.:1.-texture(shadowMap,uv-vec3(0.,0.,7./(2.*rangeZ)));
-   float radius=studio?2.65:mix(1.45,6.7,.22+.78*gap);
+   float radius=studio?3.55:mix(1.76,7.25,.22+.78*gap);
    vec2 px=radius/vec2(textureSize(shadowMap,0));
    const vec2 disc[12]=vec2[12](vec2(.09,.12),vec2(-.29,.18),vec2(.14,-.36),
      vec2(.41,.31),vec2(-.56,-.12),vec2(.57,-.32),vec2(-.31,.61),vec2(-.09,-.69),
@@ -172,20 +197,36 @@ uniform highp sampler2D scorpion,raven,desert;
    // Matte cast plaster. Two object-space frequencies, filtered at a distance.
    float grainWeight=detail*(1.-smoothstep(1.3,4.7,footprint));
    float small=detail*(1.-smoothstep(.48,2.,footprint));
-   float speckle=chalk(local*.54);
-   float pores=chalk(local*1.37+3.7);
-   float plaster=chalk(local*.085);
-   vec2 grainN=vec2(speckle,chalk(local*.54+13.1))*.125*grainWeight;
-   grainN+=vec2(pores,chalk(local*1.37+7.8))*.135*small;
-   grainN+=vec2(plaster,chalk(local*.085+19.))*.065*detail;
-   N=normalize(N+vec3(grainN,0.));
-   float plume=plaster*.022*detail+(pores*.034-.048*smoothstep(.30,.47,pores))*small;
+   // Plaster strokes stay fixed to the casting as it rises or rotates.
+   // R/G are the slopes of the trowelled surface and B its micro-height.
+   vec2 co=studio?local.xy:(local.xy-D.xy)/D.z;
+   vec2 st=co*.00214;
+   vec3 layer=texture(gypsum,st).rgb;
+   mat2 turn=mat2(.8,-.6,.6,.8);
+   vec3 thin=texture(gypsum,turn*st*1.74+.293).rgb;
+   vec2 tool=layer.rg*2.-1.+.42*(transpose(turn)*(thin.rg*2.-1.));
+   float speckle=chalk(vec3(co*.68,2.31));
+   float pores=chalk(vec3(co*1.37,1.94));
+   vec2 grit=.128*vec2(speckle,pores)*grainWeight;
+   vec3 castNormal=orientation*vec3(grit-.49*tool*detail,0.);
+   N=normalize(N+castNormal);
+   float air=max(0.,.467-layer.b)+.42*max(0.,.439-thin.b);
+   float plume=detail*((layer.b-.5)*.146-.28*air)+small*.019*pores;
+   vec2 auv=coord(local.xy,S,vec2(600));
+   float under=texture(basinA,auv).r;
+   float driftZ=decodeField(textureLod(drift,auv-wind/600.,0.)).x;
+   float cut=decodeField(textureLod(scorpion,auv,0.)).x;
+   float shadeA=under*(1.-smoothstep(-2.,3.,driftZ-cut)*smoothstep(.1,2.7,driftZ));
+   float shadeB=texture(basinB,coord(local.xy,R,vec2(670))).r;
+   float contact=shadeA*S.w+shadeB*R.w;
+   if(studio&&side>.001)contact=0.;
+   plume-=.177*contact*detail;
    float direct=clamp((dot(N,L)+.21)/1.21,0.,1.);
    float bounce=dot(N,normalize(vec3(.56,-.47,.82)));
-   float gloss=4.4;
+   float gloss=4.1;
    float highlight=pow(max(0.,dot(N,H)),gloss);
    float paperHighlight=pow(max(0.,H.z),gloss);
-   float key=studio?.45:(mix(.29,.51,smoothstep(.28,.81,L.z)));
+   float key=studio?.45:(mix(.32,.535,smoothstep(.28,.81,L.z)));
    float raw=direct*(1.-key*shadow);
    float edge=1.-max(0.,dot(N,V));
    float rim=.062*edge*edge*(1.-shadow)*(1.-direct);
@@ -194,13 +235,13 @@ uniform highp sampler2D scorpion,raven,desert;
    float rough=speckle*.023*grainWeight+plume+rim;
    float tone;
    if(studio){
-     tone=.399+.502*raw+.085*bounce+.027*highlight-.28*cavity+rough;
+     tone=.391+.503*raw+.087*bounce+.024*highlight-.225*cavity+rough;
    }else{
-     float base=mix(.967,.949,depth);
-     float lit=.576*(raw-(L.z+.21)/1.21)+.086*(bounce-.746);
+     float base=mix(.966,.935,depth);
+     float lit=.59*(raw-(L.z+.21)/1.21)+.086*(bounce-.746);
      lit+=(.038)*(highlight-.86*paperHighlight)*mix(.38,1.,depth);
      lit+=.018*(1.-depth)*max(0.,dot(N,L)-L.z);
-     tone=base+lit-.32*cavity+rough;
+     tone=base+lit-.235*cavity+rough;
    }
    float v=tone>.9?.9+.098*(1.-exp(-10.2*(tone-.9))):.9-.87*(1.-exp((tone-.9)/.87));
    if(dark)v=clamp(.11+(tone-.9)*.62,.024,.42);
@@ -229,6 +270,47 @@ uniform highp sampler2D scorpion,raven,desert;
  // Decode the regularly spaced vertex heights once, in millimetres.
  // Interleaved derivatives keep the chisel marks smooth on a small display.
  const buffers=[];
+ function texture(unit,w,h,format,pixels,repeat=false){
+   const tex=gl.createTexture();
+   gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);
+   gl.texImage2D(gl.TEXTURE_2D,0,format===gl.RED?gl.R8:gl.RGBA8,w,h,0,format,gl.UNSIGNED_BYTE,pixels);
+   const wrap=repeat?gl.REPEAT:gl.CLAMP_TO_EDGE;
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,repeat?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,wrap);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,wrap);
+   if(repeat)gl.generateMipmap(gl.TEXTURE_2D);
+   return tex
+ }
+ function sendCoat(){
+   const z=Uint8Array.fromBase64?Uint8Array.fromBase64(skimCoat):Uint8Array.from(atob(skimCoat),v=>v.charCodeAt(0));
+   const texels=new Uint8Array(512*512*4);
+   const encode=v=>Math.max(0,Math.min(255,Math.round(127.5+v*.87)));
+   for(let i=0;i<z.length;i++){
+     const x=i&511,y=i-x;
+     texels[i*4]=encode(z[y+((x+1)&511)]-z[y+((x-1)&511)]);
+     texels[i*4+1]=encode(z[(i+512)&262143]-z[(i-512)&262143]);
+     texels[i*4+2]=z[i];texels[i*4+3]=255;
+   }
+   texture(9,512,512,gl.RGBA,texels,true);
+ }
+ // Bake a broad cavity term once on upload. Opposing samples cancel on a
+ // plane, including tilted dunes. The live shadow map handles direct light.
+ function cavityMap(i,z,w,h,width){
+   const map=new Uint8Array(w*h);
+   for(const mm of [4,11,24]){
+     const r=Math.round(mm*w/width),step=r*w,scale=.42/(mm*128);
+     for(let y=r;y<h-r;y++)for(let x=r;x<w-r;x++){
+       const t=y*w+x;
+       const a=z[t+r]+z[t-r]+z[t+step]+z[t-step]-4*z[t];
+       const b=z[t+step+r]+z[t-step-r]+z[t+step-r]+z[t-step+r]-4*z[t];
+       const occl=Math.max(0,(a+.68*b)*scale);
+       map[t]=Math.min(255,map[t]+Math.round(104*occl/(1+occl)));
+     }
+   }
+   texture(10+i,w,h,gl.RED,map);
+ }
+
  function upload(i){
    if(buffers[i])return;
    const [,w,h,sx,sy,encoded]=sculptures[i];
@@ -253,12 +335,9 @@ uniform highp sampler2D scorpion,raven,desert;
      data[4*t+2]=t%w===0||t%w===w-1?128:slope((height[t+1]-height[t-1])*dx);
      data[4*t+3]=t<w||t>=height.length-w?128:slope((height[t+w]-height[t-w])*dy);
    }
-   const tex=gl.createTexture();gl.activeTexture(gl.TEXTURE5+i);gl.bindTexture(gl.TEXTURE_2D,tex);
-   gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,data);
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
-   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+   if(i===2)sendCoat();
+   if(i<2)cavityMap(i,height,w,h,sx);
+   const tex=texture(5+i,w,h,gl.RGBA,data);
    buffers[i]=tex;
  }
  const meshes=new Map();
@@ -307,11 +386,13 @@ uniform highp sampler2D scorpion,raven,desert;
    const {size,light,view,rangeZ=120,dark=false,studio=false,items,band=[0,1,0]}=config;
    const {p,u}=shadow?depth:shade;
    gl.useProgram(p);
-   for(let i=0;i<3;i++)upload(i);
+   for(let i=0;i<4;i++)upload(i);
    gl.uniform1i(u.studio,studio);gl.uniform1i(u.brush,1);
    gl.uniform2fv(u.size,size);gl.uniform3fv(u.eye,shadow?light:view);gl.uniform3fv(u.band,band);
    gl.uniform1f(u.rangeZ,rangeZ);
-   gl.uniform1i(u.scorpion,5);gl.uniform1i(u.raven,6);gl.uniform1i(u.desert,7);
+   gl.uniform1i(u.scorpion,5);gl.uniform1i(u.raven,6);gl.uniform1i(u.desert,7);gl.uniform1i(u.drift,8);
+   gl.uniform2fv(u.wind,config.wind||[0,0]);
+   if(!shadow){gl.uniform1i(u.gypsum,9);gl.uniform1i(u.basinA,10);gl.uniform1i(u.basinB,11)}
    if(!shadow){
      gl.uniform3fv(u.light,light);gl.uniform1i(u.shadowMap,3);gl.uniform1i(u.dark,dark);
    }

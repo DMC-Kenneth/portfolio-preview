@@ -21,7 +21,7 @@
    return x*x*x*(10+x*(6*x-15));
  }
  let gesture=null,brushes=[],loaded=false;
- let lightX=0,lightY=0,frameTime=0;
+ let sandX=0,sandY=0,lightX=0,lightY=0,frameTime=0;
  let panels=[],samples=[],last=null,raf=0,measureFrame=0,cleared=true;
  let width,height,ratio,mw,mh,mask,renderer;
  let minX,minY,maxX,maxY;
@@ -63,7 +63,7 @@
  }
  function scheduleLayout(){if(!measureFrame)measureFrame=requestAnimationFrame(layout)}
  function clear(){
-   samples=[];last=null;frameTime=0;gesture=null;
+   samples=[];last=null;sandX=sandY=0;frameTime=0;gesture=null;
    if(raf)cancelAnimationFrame(raf);
    raf=0;cleared=true;
    stage.style.visibility='hidden';
@@ -160,6 +160,15 @@
    const follow=1-Math.exp(-Math.min(80,frameTime?Math.max(0,now-frameTime):16)/99);
    lightX+=(last.x-lightX)*follow;
    lightY+=(last.y-lightY)*follow;
+   // Sand follows the hand with inertia, then settles. A single tap
+   // raises a little crest too. No separate clock runs on the idle page.
+   const unit=Math.min(width,height);
+   const inertia=1-Math.exp(-Math.min(84,frameTime?Math.max(0,now-frameTime):16)/318);
+   const gust=Math.exp(-Math.max(0,now-last.t-345)/436);
+   const sweep=clamp((last.x-lightX)/unit*3.5,-1,1);
+   const rise=clamp((last.y-lightY)/unit*2.8,-1,1);
+   sandX+=(gust*(9.5+22*sweep)-sandX)*inertia;
+   sandY+=(gust*(-11.5+16*rise)-sandY)*inertia;
    frameTime=now;
    paint(now,offset);
    const dark=document.body.classList.contains('open');
@@ -196,7 +205,7 @@
    const carvings=createCarvings(gl);
    // Warm one mesh per idle slot during the introduction. A direct visit
    // with motion disabled keeps all three buffers unallocated.
-   const queue=[2,0,1];
+   const queue=[2,0,1,3];
    const schedule=window.requestIdleCallback
      ?fn=>window.requestIdleCallback(fn,{timeout:900})
      :fn=>setTimeout(fn,125);
@@ -594,9 +603,9 @@ void main(){
      // A large softbox slightly ahead of the hand. Grazing light
      // crosses the cast as the pointer changes direction.
      const ax=clamp((last.x-lightX)/unit,-.22,.22),ay=clamp((last.y-lightY)/unit,-.22,.22);
-     const source=[lightX+unit*(ax*.22-.192),lightY+unit*(ay*.22-.233),unit*.211+51];
+     const source=[lightX+unit*(ax*.24-.223),lightY+unit*(ay*.21-.268),unit*.205+62];
      const focus=[width*.5+(lightX-width*.5)*.58,height*.5+(lightY-height*.5)*.51,Math.max(width,height)*2.6];
-     const sculpt=landing&&{...landing,size:[width,height],light:source,view:focus,dark:night};
+     const sculpt=landing&&{...landing,wind:[sandX,sandY],size:[width,height],light:source,view:focus,dark:night};
      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
      gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LESS);
      gl.bindVertexArray(mesh);
