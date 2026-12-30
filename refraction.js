@@ -61,12 +61,16 @@
      tex.data.set([128+255*(lens*x+.047*wake),128+255*(lens*y+.034*wake),
         128+124*a*(.78+.21*Math.cos(12*r+1.8*y)),255],i*4);
    }
-   ctx.putImageData(tex,0,0);field.setAttribute('href',canvas.toDataURL());ready=true;
+   ctx.putImageData(tex,0,0);
+   const source=canvas.toDataURL();
+   field.setAttributeNS('http://www.w3.org/1999/xlink','xlink:href',source);
+   field.setAttribute('href',source);ready=true;
  }
  let target=null,frame=0,last=0,move=0,x=0,y=0,cx=0,cy=0,vx=0,vy=0,force=0;
  let inside=false,photo=false,radius=0,amplitude=0;
  const now=()=>performance.now();
- function reset(){hide();release()}
+ let finger=null;
+ function reset(){finger=null;hide();release()}
  function release(){
    cancelAnimationFrame(frame);frame=0;last=0;force=0;
    if(target)target.classList.remove('refracting');
@@ -77,14 +81,15 @@
    if(!target?.isConnected||document.hidden||document.querySelector('dialog[open]'))return reset();
    const t=now(),dt=last?Math.max(1,Math.min(50,t-last)):16;last=t;
    const age=t-move;
-   const goal=inside?Math.exp(-Math.max(0,age-90)/175):0;
+   const held=finger!==null&&inside;
+   const goal=held?1:inside?Math.exp(-Math.max(0,age-90)/175):0;
    force+=(goal-force)*(1-Math.exp(-dt/(goal>force?58:112)));
    const catchup=1-Math.exp(-dt/54);
    const dx=(x-cx)*catchup,dy=(y-cy)*catchup;
    vx+=(dx/dt-vx)*(1-Math.exp(-dt/69));
    vy+=(dy/dt-vy)*(1-Math.exp(-dt/69));
    cx+=dx;cy+=dy;
-   if(age>1120||(force<.012&&goal<.01)){
+   if(!held&&(age>1120||(force<.012&&goal<.01))){
      target.classList.remove("refracting");force=0;last=0;vx=vy=0;
      if(!inside)release();
      return;
@@ -111,7 +116,8 @@
    glint.setAttribute('dx',(.7+ax*strength*.24).toFixed(2));
    glint.setAttribute('dy',(1.1+ay*strength*.24).toFixed(2));
    target.classList.add('refracting');
-   frame=requestAnimationFrame(paint);
+   // A stationary fingertip holds the lens without continuously repainting it.
+   if(!held||age<580)frame=requestAnimationFrame(paint);
  }
  function leave(){
    if(!target||!inside)return;
@@ -119,32 +125,57 @@
    if(!frame)release();
  }
  function track(e){
-   if(e.pointerType!=='mouse'||!fine.matches||reduce.matches)return reset();
-   const hit=e.target instanceof Element?e.target:document.elementFromPoint(e.clientX,e.clientY);
-   if(e.buttons&&!hit?.closest('.hero'))return reset();
-   const el=hit?.closest(active);
-   const zone=hit?.closest('.hero')||el;
+   const touch=e.pointerType==='touch';
+   if(touch?finger!==e.pointerId:finger!==null||e.pointerType!=='mouse'||!fine.matches)return;
+   if(reduce.matches)return reset();
+   // Touch implicitly captures the first element, even after crossing a letter or image.
+   const hit=touch?document.elementFromPoint(e.clientX,e.clientY):e.target;
+   if(!touch&&e.buttons&&!hit?.closest('.hero'))return reset();
+   const item=hit?.closest(active);
+   const zone=hit?.closest('.hero')||item;
    if(!zone||hit.closest('.line,dialog,.down')||!CSS.supports('filter','url(#paper-lens)')){
      hide();return leave()
    }
-   show(zone,e);
-   if(!el)return leave();
+   if(!touch)show(zone,e);
+   if(!item)return leave();
+   // WebKit can drop composited children when their clipping parent is filtered.
+   const picture=item.matches(media);
+   const el=picture?item.querySelector('img:not(.prior)')||item:item;
    if(!ready)prepare();
    const t=now();
    if(el!==target){
-     release();target=el;photo=el.matches(media);
+     release();target=el;photo=picture;
      const rect=el.getBoundingClientRect();
      const size=Math.min(rect.width,Math.max(rect.height*1.5,85));
      radius=photo?Math.min(247,size*.56,innerWidth*.19):Math.min(216,Math.max(78,size*.73),innerWidth*.16);
      amplitude=photo?radius*.369:Math.min(49,radius*.166);
+     if(touch){
+       radius=Math.min(photo?215:155,Math.max(90,size*.74),innerWidth*.35);
+       amplitude=radius*(photo?.43:.33);
+       force=.46;
+     }
    }
    if(!inside||t-move>290||Math.hypot(x-e.clientX,y-e.clientY)>innerWidth*.45){cx=e.clientX;cy=e.clientY;vx=vy=0}
    x=e.clientX;y=e.clientY;inside=true;move=t;
    if(!frame)frame=requestAnimationFrame(paint);
  }
+ document.addEventListener('pointerdown',e=>{
+   reset();
+   if(e.pointerType!=='touch'||!e.isPrimary||reduce.matches||e.target.closest('dialog,input,.down,#menu,#sound,#all,.mark'))return;
+   finger=e.pointerId;
+   track(e);
+ },{passive:true});
  document.addEventListener('pointermove',track,{passive:true});
- document.addEventListener('pointerout',e=>{if(!e.relatedTarget)reset()});
- for(const event of ['pointerdown','pointercancel','keydown','scroll','resize','blur','hashchange','pagehide'])window.addEventListener(event,reset,{passive:true});
+ document.addEventListener('pointerup',e=>{
+   if(e.pointerId!==finger)return;
+   finger=null;
+   if(!target||!inside)return;
+   // Let even a quick tap bloom after the finger uncovers the type.
+   move=now();last=0;
+   if(!frame)frame=requestAnimationFrame(paint);
+ },{passive:true});
+ document.addEventListener('pointerout',e=>{if(e.pointerType==='mouse'&&!e.relatedTarget&&finger===null)reset()});
+ for(const event of ['pointercancel','keydown','scroll','resize','blur','hashchange','pagehide'])window.addEventListener(event,reset,{passive:true});
  document.addEventListener('visibilitychange',reset);
  reduce.addEventListener('change',reset);fine.addEventListener('change',reset);
 })();

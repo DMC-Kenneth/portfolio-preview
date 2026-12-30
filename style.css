@@ -64,8 +64,12 @@ main:focus{outline:none}
 @media(any-hover:hover) and (any-pointer:fine) and (prefers-reduced-motion:no-preference){
  .under-pen,.under-pen *{cursor:none}
  .hero.under-pen .down{cursor:pointer}
- .refracting{filter:url(#paper-lens)}
  #cursor.visible{opacity:1}
+}
+@media(prefers-reduced-motion:no-preference){
+ .refracting{-webkit-filter:url(#paper-lens);filter:url(#paper-lens)}
+ /* Keep filtered links visible in WebKit's fixed, scrollable menu. */
+ #navigation .choices a.refracting{transform:translateZ(0)}
 }
 #alert:not(:empty){position:fixed;bottom:12vh;left:50%;transform:translateX(-50%);padding:12px 22px;background:var(--ink);color:#fff;z-index:15}
 .open,.modal{overflow:hidden}
@@ -650,7 +654,7 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
  .mark{justify-content:flex-start}
  .sequence-name{top:calc(var(--top-control) + 13px)}
  #sound,#all,#navigation .modelsLink,.down{bottom:var(--bottom-control)}
- .hero,.chapter header{touch-action:pan-y pinch-zoom}
+ .hero,.chapter header,[data-cursor],.choices a,.entry,.next,.summary,.caseTitle,.essay img,.bio img,.statement h2,.aside h3,.archive h1,.brief,.outro,.contact h2{touch-action:pan-y pinch-zoom}
  .hero h1{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
  .choices a{display:grid;align-items:center;min-height:44px}
  .choices{padding-top:calc(var(--top-control) + 58px);padding-bottom:calc(var(--bottom-control) + 58px)}

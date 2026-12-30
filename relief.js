@@ -157,6 +157,11 @@
  }
  function draw(now){
    raf=0;
+   // Hold just the last dab at full height. Earlier points still fade normally.
+   if(gesture?.touch&&samples.length){
+     const tip=samples.at(-1);
+     tip.t=Math.max(tip.t,now-500);
+   }
    while(samples.length&&now-samples[0].t>=ttl)samples.shift();
    if(!samples.length||document.hidden||reduced.matches){clear();return}
    const offset=scrollY;
@@ -906,19 +911,25 @@ void main(){
    menuOpen=open;preview=false;quiet();
    retarget();
  };
- button.addEventListener('pointerenter',e=>{
-   if(e.pointerType==='touch'||menuOpen||reduced.matches)return;
+ function previewInk(e){
+   if(!e.isPrimary||menuOpen||reduced.matches)return;
    pausePass();preview=true;retarget();
- });
- button.addEventListener('pointerleave',()=>{
+ }
+ button.addEventListener('pointerenter',e=>{if(e.pointerType!=='touch')previewInk(e)});
+ button.addEventListener('pointerdown',e=>{if(e.pointerType==='touch')previewInk(e)},{passive:true});
+ function closePreview(){
    if(!preview)return;
    preview=false;retarget();quiet();
- });
- addEventListener('pointermove',e=>{
-   if(!menuOpen||reduced.matches||inkRadius!==destination||e.pointerType==='touch')return;
+ }
+ button.addEventListener('pointerleave',closePreview);
+ button.addEventListener('pointercancel',closePreview);
+ function moveLamp(e){
+   if(!e.isPrimary||!menuOpen||reduced.matches||inkRadius!==destination)return;
    aimX=.20+.58*e.clientX/width;aimY=.08+.56*e.clientY/height;
    wakeInk();
- },{passive:true});
+ }
+ addEventListener('pointermove',moveLamp,{passive:true});
+ addEventListener('pointerdown',moveLamp,{passive:true});
  document.addEventListener('visibilitychange',()=>{
    if(!document.hidden)refreshInk();
    else if(inkFrame){cancelAnimationFrame(inkFrame);inkFrame=0}
@@ -1040,20 +1051,20 @@ void main(){
    !e.target.closest('a,button,input,dialog')&&!document.body.matches('.open,.modal');
  addEventListener('pointermove',e=>{
    if(gesture?.id===e.pointerId&&Math.hypot(e.clientX-gesture.x,e.clientY-gesture.y)>9)gesture.moved=true;
-   if(e.pointerType!=='touch'){
-     const pressed=!!(gesture&&e.buttons===1&&paper(e));
-     record(e.clientX,e.clientY,pressed?1:0);
-   }
- },{passive:true});
- addEventListener('touchmove',e=>{
-   const t=e.touches[0];
-   if(t&&e.touches.length===1&&!e.target.closest('button,a,input,dialog'))record(t.clientX,t.clientY);
+   // One stream for the pen, mouse and fingertip. The browser cancels it
+   // when a vertical pan or pinch takes over.
+   if(e.pointerType==='touch'&&gesture?.id!==e.pointerId)return;
+   const pressed=gesture?.touch||!!(gesture&&e.buttons===1&&paper(e));
+   record(e.clientX,e.clientY,pressed?1:0);
  },{passive:true});
  addEventListener('pointerdown',e=>{
    clearPress();
    if(!e.isPrimary||e.button!==0||reduced.matches||e.target.closest('a,button,input,dialog'))return;
-   if(paper(e))gesture={x:e.clientX,y:e.clientY,id:e.pointerId,time:performance.now(),offset:scrollY};
-   if(e.pointerType==='touch'||gesture)record(e.clientX,e.clientY);
+   const touch=e.pointerType==='touch';
+   if(touch||paper(e)){
+     gesture={x:e.clientX,y:e.clientY,id:e.pointerId,time:performance.now(),offset:scrollY,touch};
+     record(e.clientX,e.clientY,touch?1:0);
+   }
  },{passive:true});
  addEventListener('pointerup',e=>{
    const g=gesture;clearPress();
