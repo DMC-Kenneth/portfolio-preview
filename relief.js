@@ -78,7 +78,7 @@
    mask=new Uint8Array(mw*mh);
    const radius=clamp(Math.min(height,width)*(touchScreen.matches?.409:.317),128,348);
    // Three reusable kernels avoid per-pixel distance calculations in a stroke.
-   brushes=[1,1.19,touchScreen.matches?1.61:1.46].map(scale=>{
+   brushes=[1,1.19,touchScreen.matches?2.18:1.77].map(scale=>{
      const stamp=Math.ceil(scale*radius/cell),stride=stamp*2+1;
      const kernel=new Uint8Array(stride*stride);
      for(let y=-stamp;y<=stamp;y++)for(let x=-stamp;x<=stamp;x++){
@@ -207,29 +207,17 @@
    }
    window.castsReady.then(ok=>{if(ok)schedule(prepare)});
    let landing=null;
-   // The desert is a closed, solid plinth. Animals have independent
-   // proportions and keep their silhouettes when the viewport is narrow.
+   // An unbroken surface, sized independently of the screen aspect ratio.
    function place({span,y0,bottom}){
-     const h=span/(1+bottom*.5);
-     const portrait=width/h<.92;
-     const wide=Math.min(width/1200,h/750);
-     const zoom=portrait?Math.min(width/625,h/1125):Math.min(wide*1.09,Math.max(wide,width/1590));
-     const field=Math.max(width/1400,span/935);
-     const z=Math.min(1.05,zoom);
-     const models=[
-       [2,[width*.5,y0+span*.5,1],field,Math.min(.49,field*.442,Math.min(width,height)/1090)],
-       [0,[width*(portrait?.448:.251),y0+h*(portrait?.73:.64),15*z],zoom*(portrait?.923:1.015),.317*z],
-       [1,[width*(portrait?.5:.737),y0+h*(portrait?.208:.285),50*z],zoom*(portrait?.838:.907),.276*z]
+     const h=span/(1+bottom*.5),portrait=width/h<.92;
+     const s=portrait?Math.min(width/596,h/1160):Math.min(width/1195,h/755);
+     const sand=Math.max(width/1430,span/948);
+     const items=[
+       [width*(portrait?(width<600?.545:.49):.255),y0+h*(portrait?.73:.649),s*(portrait?.835:.978),1.035],
+       [width*(portrait?.533:.733),y0+h*(portrait?.215:.314),s*(portrait?.87:.934),.94],
+       [width*.5,y0+span*.5,sand,Math.min(1,s/sand)]
      ];
-     // Cull complete meshes outside the current stroke and keep the same
-     // list in both passes, so invisible objects cannot cast phantom shadows.
-     const bounds=[[-226,-267,312,243],[-373,-260,375,307],[-723,-481,723,481]];
-     const items=models.filter(([id,[cx,cy],scale])=>{
-       const [l,t,r,b]=bounds[id];
-       return cx+r*scale>minX*width/mw-3&&cx+l*scale<maxX*width/mw+3&&
-          cy+b*scale>minY*height/mh-3&&cy+t*scale<maxY*height/mh+3;
-     });
-     return {items,band:[y0,span,bottom],clip:[minX*width/mw-14,minY*height/mh-14,maxX*width/mw+14,maxY*height/mh+14]};
+     return {items,band:[y0,span,bottom],clip:[Math.max(-20,minX*width/mw-5),Math.max(-20,minY*height/mh-5),Math.min(width+20,maxX*width/mw+5),Math.min(height+20,maxY*height/mh+5)]};
    }
    function makeProgram(fragment,vertex){
    const program=gl.createProgram();
@@ -765,7 +753,7 @@ void main(){
  window.castsReady.then(ok=>{
    if(!ok&&stage.dataset.render==='sculpture')fallback();
    loaded=true;
-   stage.dataset.quality=typeof sculptures==='undefined'?'fallback':sculptures[0][1]<30000?'light':'full';
+   stage.dataset.quality=typeof sculptures==='undefined'?'fallback':sculptures[0][1]<600?'light':'full';
  });
  resize();
  new ResizeObserver(scheduleLayout).observe(page);

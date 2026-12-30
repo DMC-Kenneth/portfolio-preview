@@ -16,9 +16,9 @@ function paint(){
  frame=0;
  const a=Math.cos(yaw),b=Math.sin(yaw),c=Math.cos(pitch),d=Math.sin(pitch);
  const orientation=[a,b*d,-b*c,0,c,d,b,-d*a,c*a];
- const size=Math.min(w*.86,h*(w<700?.58:.70)),scale=Math.min(size/[535,619,1100][index],w*.88/[550,705,1560][index])*zoom;
+ const size=Math.min(w*.86,h*(w<700?.58:.70)),scale=Math.min(size/[608,680,1050][index],w*.88/[630,703,1560][index])*zoom;
  const length=Math.max(w,h);
- const offset=[[-42,0,-68],[0,-25,0],[0,0,-16]][index];
+ const offset=[[0,0,-6],[0,0,-6],[0,0,0]][index];
  const center=[w/2,h*(w<700?.45:.48),0].map((v,i)=>v+scale*(offset[0]*orientation[i]+offset[1]*orientation[3+i]+offset[2]*orientation[6+i]));
  const cfg={size:[w,h],light:[w*.5+lx*size,h*.5+ly*size,size*1.06*Math.max(1,zoom)],view:[w*.5,h*.5,length*3],items:[[index,center,scale,scale,orientation]],studio:true,rangeZ:length*4};
  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.viewport(0,0,res,res);gl.clear(gl.DEPTH_BUFFER_BIT);art.draw(true,cfg);
@@ -26,7 +26,7 @@ function paint(){
  gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,shadow);art.draw(false,cfg)
 }
 function update(){if(!frame)frame=requestAnimationFrame(paint)}
-function reset(){if(lighting)$("#lamp").click();yaw=[.20,-.17,.19][index];pitch=[.39,.225,.82][index];lx=-.83;ly=-1.03;zoom=1;update()}
+function reset(){if(lighting)$("#lamp").click();yaw=[.20,-.17,.19][index];pitch=[.31,.26,.74][index];lx=-1.1;ly=-1.37;zoom=1;update()}
 function resize(){w=innerWidth;h=innerHeight;const r=Math.min(Math.max(devicePixelRatio,1.42),2,Math.sqrt(3900000/(w*h)));canvas.width=Math.round(w*r);canvas.height=Math.round(h*r);update()}
 function choose(i){
  index=i;document.querySelectorAll('[data-index]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.index)===index));
