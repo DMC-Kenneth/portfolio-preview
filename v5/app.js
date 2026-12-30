@@ -1,0 +1,563 @@
+const $ = s => document.querySelector(s);
+const all = s => [...document.querySelectorAll(s)];
+const page = $('#page'), menu = $('#menu'), nav = $('#navigation'), back = $('#back');
+const viewer = $('#viewer'), sound = $('#sound');
+const email = 'LongKitHang@yahoo.com.hk';
+const vimeo = 'https://vimeo.com/232722435';
+const hero = page.innerHTML;
+const motion = matchMedia('(prefers-reduced-motion: reduce)');
+const src = id => 'images/'+id+'.webp';
+const img = (id,alt='',lazy=true) => '<img style="--ratio:'+imageAspect[id]+'" src="'+src(id)+'" alt="'+alt+'" decoding="async" '+(lazy?'loading="lazy"':'')+'>';
+const pad = i => String(i).padStart(2,'0');
+const url = p => '#project/'+p.id;
+const reel = '<a class="line" target="_blank" rel="noopener" href="'+vimeo+'">Vimeo showreel ↗</a>';
+const stills = [42,41,43,169,171,172,152,151,153,155,72,125,123,158,115,104,236,237,134,136,138,233,83,189,191,186,'a86','a94','a93',255,261,263,'a84','a76'];
+const chapters = [
+ ['about','About me','I’m Kenneth Hang, a designer, videographer and animator based in Hong Kong.',
+ `<div class="bio">${img('portrait','Kenneth’s geometric self-portrait')}<div><p>I was born in Hong Kong and studied animation at the University of the Arts London. Over more than twelve years, my work has taken me from game illustration to advertising and video production.</p><p>I’m drawn to the moment when a still image starts to move. Sometimes it’s a camera following the light through a room. Sometimes it’s a turntable in an animated film.</p>${reel}</div></div>
+ <h2>Experience</h2>${rows([
+ ['From 2023','Video Producer, APAC','Bank of America · APAC'],
+ ['2022 – 2023','Assistant Multimedia Design Manager','ANKH · V&G Group'],
+ ['2018 – 2022','Senior Multimedia Designer','Untitled Design'],
+ ['2017 – 2018','Junior Creative','M&L Advertising Agency'],
+ ['2013, 2017','Freelance Designer & Animator','Red Bull · XL Recordings'],
+ ['2013','Graphic Design & Animation Intern','nxTomo']
+ ])}<h2>Education</h2>${rows([['2014 – 2017','BA (Hons) Animation','University of the Arts London'],['2012 – 2014','Higher Diploma in Graphic Design','Caritas Bianchi College of Careers']])}`],
+ ['approach','My approach','I start with a frame, then work out what needs to move.',
+ `<div class="essay">${[
+ [72,'Finding the detail','For the Maserati event, the red thread running through the leather gave the whole sequence its colour. I look for details like that before drawing the first storyboard.','maserati'],
+ [155,'Building the scene','On Oops!, I modelled the room around a record player. Moving the camera through that space let me try different points of view before settling on a cut.','oops'],
+ [236,'Changing scale','A race identity can appear on a shirt, a station wall and a phone. I check the lettering and proportions on each of those surfaces.','run2gather']
+ ].map(([image,title,copy,id])=>`<a href="#project/${id}">${img(image,title)}<h3>${title} ↗</h3><p>${copy}</p></a>`).join('')}</div>`],
+ ['services','Services','From a first drawing to a finished campaign.',
+ rows([['Design','Brand identity','Key visuals, typography, print, packaging and event graphics'],['Film','Video production','Storyboards, camera work, editing and post-production'],['Motion','Animation','2D and 3D animation, motion graphics and visual effects'],['Digital','Campaign design','Social content, web banners and commercial adaptations']])],
+ ['awards','Awards','Recognition in graphic design and animation.',
+ rows([['Animation','Oops!','Festival of Animation Berlin · Participation'],['Graphic design','Silver Award for Excellence in Graphic Design','Caritas Bianchi College of Careers · First runner-up'],['2014','Academic Excellence Award','Caritas Bianchi College of Careers']])],
+ ['clients','Clients','Selected brands and collaborators.',
+ `<div class="clients">${projects.slice(0,-1).map(p=>`<a class="line" href="${url(p)}">${p.name} ↗</a>`).join('')}</div>`]
+];
+function rows(items){
+ return '<div class="rows">'+items.map(([a,b,c])=>`<div><span>${a}</span><h3>${b}</h3><p>${c}</p></div>`).join('')+'</div>';
+}
+const footer = () => `<footer data-motif="contact"><div><p>Get in touch</p><a class="address" href="mailto:${email}">LongKitHang<wbr>@yahoo.com.hk</a>
+ <div class="contact-links"><button class="line" data-copy>Copy email</button>${reel}<button class="line" data-news>Newsletter</button></div></div>
+ <div class="footline"><a href="https://maps.google.com/?q=Hong+Kong" target="_blank" rel="noopener">Hong Kong ↗</a><span>© Kenneth Hang</span>${route==='contact'?'<a href="#home">Home ↗</a>':'<button data-top>Back to top ↑</button>'}</div></footer>`;
+nav.innerHTML = `<div class="choices"><a href="#home">Home</a><a href="#projects">All projects</a>${chapters.map(([id,name])=>`<a href="#${id}">${name}</a>`).join('')}<a href="#contact">Contact</a></div>`;
+
+let route='', project, filter='All', grid=false, galleryTimer, gallery, pos, noticeTimer, activeIndex=0;
+const previewImages = new Set();
+function announce(s){
+ $('#alert').textContent=s;clearTimeout(noticeTimer);
+ noticeTimer=setTimeout(()=>$('#alert').textContent='',3000);
+}
+const veil=createMenuVeil(menu,nav,motion,dark=>{
+ document.body.classList.toggle('open',dark);
+ nav.hidden=!dark;
+ menu.firstElementChild.textContent=dark?'Close':'Menu';
+ if(dark)nav.scrollTop=0;
+ window.reliefPageChanged();
+ restoreControls();update();
+});
+function showMenu(open,immediate=false){
+ if(open===veil.open&&!immediate)return;
+ const changed=open!==veil.open;
+ cancelGlide();window.resetPen?.();
+ if(open)all('.choices a').forEach(link=>{
+   if(link.hash===(location.hash||'#home'))link.setAttribute('aria-current','page');
+   else link.removeAttribute('aria-current');
+ });
+ menu.setAttribute('aria-expanded',open);
+ menu.setAttribute('aria-label',open?'Close':'Menu');
+ page.inert=open;
+ document.body.classList.toggle('menu-lock',open);
+ if(changed)menu.focus({preventScroll:true});
+ veil.set(open,immediate);
+}
+function restoreControls(){
+ back.hidden=route==='home'||!nav.hidden;
+ $('#all').hidden=route==='projects'&&nav.hidden;
+}
+menu.onclick=()=>showMenu(!veil.open);
+function feature(p,i){
+ return `<section data-project="${p.id}" class="feature ${i%2?'flip':''}">
+ <a class="cover" href="${url(p)}" data-preview="${i}" data-cursor="View" aria-label="View ${p.name}" style="--position:${p.position||'center'}">
+ ${img(p.frames[0],p.name)}<div class="label">${p.name} <span>${p.type}</span></div></a>
+ <div class="summary"><a href="${url(p)}">${p.intro}</a><a class="line project-link" href="${url(p)}" aria-label="View ${p.name} project">View project ↗</a></div></section>`;
+}
+function home(){
+ return hero+`
+ <section class="statement" data-motif="hongkong"><h2>I’m a Hong Kong designer and filmmaker working across print, animation and live action.</h2></section>
+ <section class="screen" data-motif="camera"><button data-play class="montage" data-cursor="Play" aria-label="Play selected stills">${img(169,'An arcade scene from S.EX')}<span>▶ &nbsp; Play selected stills</span></button></section>
+ <div class="aside" data-motif="approach"><span>My approach</span><div><h3>I start with a single frame. A stitch in leather, a needle on vinyl, a face in the crowd.</h3><a class="line" href="#approach">Explore the process ↗</a></div></div>
+ ${projects.map((p,i)=>(i===4?`<div class="aside" data-motif="clients"><span>Selected clients</span><div><h3>Piaget, Maserati, Durex, Wynn Palace and XL Recordings.</h3><a class="line" href="#clients">See collaborations ↗</a></div></div>`:'')+feature(p,i)).join('')}
+ <div class="outro" data-motif="archive"><a href="#projects">All projects <em>↗</em></a></div>`+footer();
+}
+function archive(){
+ return `<section class="archive"><h1>All projects<sup>${projects.length}</sup></h1>
+ <div class="tools"><div>${['All','Film','Animation','Design','3D'].map(t=>`<button data-filter="${t}" aria-pressed="${filter===t}">${t}</button>`).join('')}</div>
+ <button class="line" data-view>${grid?'List':'Grid'} view</button></div>
+ <div id="results"></div></section>`+footer();
+}
+function results(){
+ const items=projects.filter(p=>filter==='All'||p.tags.includes(filter));
+ $('#results').className=grid?'tiles':'list';
+ $('#results').innerHTML=(grid?'':'<div class="peek" aria-hidden="true">'+img(items[0].frames[0],items[0].name,false)+'</div>')+
+ '<div class="entries">'+items.map((p,i)=>`<a class="entry" style="--order:${Math.min(i,8)}" data-id="${p.id}" href="${url(p)}">${img(p.frames[0])}<span>${p.type}</span><h2>${p.name}</h2><i>↗</i></a>`).join('')+'</div>';
+ $('.archive sup').textContent=items.length;
+}
+// Each row uses the real width/height ratios. Matching visual sequences
+// stay together, and each frame opens in the original narrative order.
+const rhythm={
+ maserati:[1,3,2,1,2],oops:[2,1,2,2,1],piaget:[2,2,3,3],
+ zentral:[2,3,1,3],amoeba:[1,2,2,1,2,2],durex:[3,2,3],
+ 'jab-m':[2,1,2,1,2,2],run2gather:[2,1,2,3,1,2],
+ evolution:[1,2,1,2,1],wynn:[6,1,2],ankh:[2,1,3,3,1],
+ barcode:[2,1,2,2,1,2],thisisda:[1,1],archive:[1,2,2,1,2,1,2,3,1]
+};
+function galleryRows(p,frame){
+ let index=1,rows=[];
+ for(const count of (rhythm[p.id]||[]).concat(p.frames.map(()=>2))){
+    if(index>=p.frames.length)break;
+    const group=p.frames.slice(index,index+count);
+    const ratios=group.map(id=>imageAspect[id]||1);
+    rows.push(`<div class="spread" data-count="${group.length}" style="--columns:${ratios.map(r=>r+'fr').join(' ')}">${group.map(id=>frame(id,index++)).join('')}</div>`);
+ }
+ return rows.join('');
+}
+function detail(p){
+ const next=projects[(projects.indexOf(p)+1)%projects.length];
+ const frame=(id,i)=>`<button data-frame="${i}" aria-label="Enlarge ${p.name} image ${i+1}" data-cursor="Zoom">${img(id,p.name+' — '+p.type+' '+(i+1),i>0)}</button>`;
+ return `<article class="case" data-project="${p.id}">
+ <header><div class="caseTitle"><span>${p.type}</span><h1>${p.name}</h1><h2>${p.title}</h2></div>
+ <div class="actions"><button class="line" data-series>Play sequence</button><button class="line" data-making>See backstage</button></div></header>
+ <div class="lead">${frame(p.frames[0],0)}</div>
+ <section class="brief"><div><p>${p.story}</p></div><div class="credits"><p><small>Project with</small>${p.studio}</p><p><small>My role</small>${p.roles}</p></div></section>
+ <div class="gallery">${galleryRows(p,frame)}</div>
+ <a class="next" href="${url(next)}"><span>Next project</span><h2>${next.name} ↗</h2>${img(next.frames[0])}</a></article>`+footer();
+}
+function chapter(idx){
+ const [id,name,desc,body]=chapters[idx],next=chapters[idx+1]||['contact','Contact'];
+ return `<article class="chapter"><header><h1>${name}</h1><p>${desc}</p><button class="down" data-down>Scroll down<i></i></button></header>
+ <section>${body}</section><a class="next" href="#${next[0]}"><span>Next</span><h2>${next[1]} ↗</h2></a></article>`+footer();
+}
+const reveal=new IntersectionObserver(items=>items.forEach(({target,isIntersecting})=>{
+ if(isIntersecting){target.classList.add('revealed');reveal.unobserve(target)}
+}),{rootMargin:'0px 0px 5% 0px'});
+const playing=new IntersectionObserver(items=>items.forEach(({target,isIntersecting})=>{
+ if(isIntersecting)previewImages.add(target);else previewImages.delete(target);
+}),{threshold:.48});
+function crossfade(el,id,alt){
+ const old=el.querySelector('img');
+ if(!old)return;
+ el.dataset.requested=id;
+ if(old.getAttribute('src')===src(id))return;
+ const fresh=new Image();fresh.alt=alt||old.alt;
+ fresh.onload=()=>{
+   if(!old.isConnected||el.dataset.requested!=id)return;
+   el.querySelectorAll('.prior').forEach(node=>node.remove());
+   old.className='prior';old.setAttribute('aria-hidden','true');
+   el.prepend(fresh);
+   if(motion.matches)return old.remove();
+   const fade=fresh.animate([{opacity:0},{opacity:1}],{duration:el.classList.contains('peek')?360:780,easing:'cubic-bezier(.36,.03,.26,1)'});
+   fade.onfinish=()=>old.remove();
+ };
+ fresh.src=src(id);
+}
+setInterval(()=>{
+ if(document.hidden||motion.matches||!nav.hidden||viewer.open||performance.now()-recentScroll<290)return;
+ activeIndex++;
+ for(const el of previewImages){
+  if(!el.isConnected)continue;
+  if(el.hasAttribute('data-play'))crossfade(el,stills[activeIndex%stills.length],'Selected work, frame '+(activeIndex%stills.length+1));
+  else if(!el.matches('.refracting,:active')&&el.matches(':hover,:focus-visible')&&matchMedia('(hover:hover)').matches){
+   const p=projects[+el.dataset.preview];
+   const i=(Number(el.dataset.sequence||0)+1)%p.preview.length;
+   el.dataset.sequence=i;crossfade(el,p.preview[i]);
+  }
+ }
+},2900);
+history.scrollRestoration='manual';
+let currentKey=0;
+const positions=new Map(), selections=new Map();
+function render(restore=0){
+ cancelGlide();window.reliefPageChanged();
+ window.resetPen?.();
+ if(viewer.open)viewer.close();
+ showMenu(false,true);
+ const [key,slug]=(location.hash.slice(1)||'home').split('/');
+ const ci=chapters.findIndex(([id])=>id===key);
+ project=key==='project'?projects.find(p=>p.id===slug):null;
+ route=project||ci>=0||['projects','contact'].includes(key)?key:'home';
+ document.title=(project?.name||chapters[ci]?.[1]||({projects:'All projects',contact:'Contact',home:'Design, Film & Animation'})[route])+' — Kenneth Hang';
+ document.body.dataset.route=route;
+ reveal.disconnect();playing.disconnect();previewImages.clear();
+ page.innerHTML=project?detail(project):ci>=0?chapter(ci):route==='projects'?archive():route==='contact'?footer():home();
+ if(route==='projects'){
+   results();
+   const prior=selections.get(currentKey);
+   const selected=prior&&page.querySelector('.list [data-id="'+prior+'"]');
+   if(selected&&innerWidth>800){
+     const p=projects.find(item=>item.id===prior);
+     selected.classList.add('selected');$('.peek img').src=src(p.frames[0]);$('.peek img').alt=p.name;
+   }
+ }
+ restoreControls();
+ page.focus({preventScroll:true});
+ scrollTo(0,restore); cacheScrollNodes();update();
+ all('.cover,.montage').forEach(el=>{
+   playing.observe(el);
+   if(el.matches('.cover'))el.addEventListener('pointerleave',()=>{
+     el.dataset.sequence=0;crossfade(el,projects[+el.dataset.preview].frames[0]);
+   });
+ });
+ all('.feature,.aside,.statement h2,.brief,.spread,.rows>div,.essay a,.next').forEach(el=>{
+   if((timelines&&el.matches('.feature,.aside,.statement h2'))||(desktopFlow.matches&&el.matches('.feature')))return;
+   if(restore>0&&el.offsetTop<restore+innerHeight)return;
+   el.classList.add('reveal');reveal.observe(el)
+ });
+ if(!motion.matches&&!document.startViewTransition)page.animate([{opacity:0,transform:'translateY(18px)'},{opacity:1,transform:'none'}],{duration:520,easing:'ease-out'});
+}
+let moving;
+function transition(change,hash,reverse=false){
+ window.resetPen?.();
+ cancelGlide();
+ if(motion.matches||!document.startViewTransition||document.hidden){change();return}
+ moving?.skipTransition();
+ const oldID=project?.id;
+ const id=reverse?oldID:hash?.startsWith('#project/')?hash.split('/')[1]:null;
+ function picture(){
+   if(!id||!nav.hidden)return;
+   if(project?.id===id)return $('.lead');
+   const link=page.querySelector('a[href="#project/'+CSS.escape(id)+'"]');
+   if(!link)return;
+   if(link.classList.contains('cover'))return link;
+   if(link.classList.contains('entry')&&link.closest('.list')&&innerWidth>800){
+     return $('.peek img')?.getAttribute('src')===src(projects.find(p=>p.id===id)?.frames[0])?$('.peek'):null;
+   }
+   return link.querySelector('img');
+ }
+ const before=picture(),r=before?.getBoundingClientRect();
+ const visible=r&&r.top<innerHeight&&r.bottom>0&&r.width>10;
+ if(visible)before.style.viewTransitionName='artwork';
+ document.documentElement.classList.toggle('returning',reverse);
+ let after;
+ moving=document.startViewTransition(()=>{
+   change();
+   if(visible){
+     after=picture();
+     if(after){
+       after.style.viewTransitionName='artwork';
+       const img=after.matches('img')?after:after.querySelector('img');
+       if(img){
+         img.loading='eager';
+         return Promise.race([img.decode().catch(()=>{}),new Promise(resolve=>setTimeout(resolve,140))]);
+       }
+     }
+   }
+ });
+ const active=moving;
+ active.finished.finally(()=>{
+   if(after)after.style.viewTransitionName='';
+   if(before)before.style.viewTransitionName='';
+   if(moving===active)moving=null;
+ });
+}
+function go(hash){
+ if(hash===(location.hash||'#home')){
+   showMenu(false);scrollTo({top:0,behavior:motion.matches?'instant':'smooth'});return;
+ }
+ if(route==='projects'&&hash.startsWith('#project/')){
+   const p=projects.find(item=>url(item)===hash);
+   if(p)selections.set(currentKey,p.id);
+ }
+ positions.set(currentKey,scrollY);
+ currentKey=Date.now();
+ history.pushState({key:currentKey,from:true},'',hash);
+ transition(()=>render(),hash);
+}
+currentKey=history.state?.key||0;
+addEventListener('popstate',()=>{
+ positions.set(currentKey,scrollY);
+ currentKey=history.state?.key||0;
+ const restore=positions.get(currentKey)||0;
+ transition(()=>render(restore),location.hash,true);
+});
+back.onclick=()=>history.state?.from?history.back():go('#home');
+// Keep native momentum for touch and trackpads. A stepped wheel is the
+// only input that needs interpolation. Cancel it as soon as the user
+// switches input, follows a link, opens a dialog, or changes direction.
+const indicator=$('#reading');
+const timelines=CSS.supports('animation-timeline: view()')&&CSS.supports('animation-range: entry 0% exit 100%');
+let recentScroll=-1000,scheduled=0,glideID=0,goalY=0,virtualY=0,previousTick=0,velocity=0;
+let identity,screenPanel,hint,maxScroll=0,sections=[];
+const desktopFlow=matchMedia('(min-width:801px) and (min-aspect-ratio:1/1) and (max-aspect-ratio:23/10)');
+function sectionFlow(y,h){
+ const unit=x=>Math.max(0,Math.min(1,x));
+ const smooth=x=>x*x*(3-2*x);
+ for(const item of sections){
+   const {node,top,height}=item;
+   const t=unit((y+h-top)/(height+h));
+   if(t===item.last)continue;
+   item.last=t;
+   const sign=t<.5?1:-1,p=Math.min(t,1-t);
+   const art=smooth(unit((p-.06)/.30)),copy=smooth(unit((p-.14)/.26));
+   node.style.setProperty('--art',art);
+   node.style.setProperty('--art-y',sign*3.3*(1-art)+'svh');
+   node.style.setProperty('--art-scale',.965+.035*art);
+   node.style.setProperty('--copy',copy);
+   node.style.setProperty('--copy-y',sign*4*(1-copy)+'svh');
+ }
+}
+function cancelGlide(){if(glideID)cancelAnimationFrame(glideID);glideID=0;velocity=0}
+function tickGlide(now){
+ // A critically damped spring keeps velocity continuous over repeated
+ // notches. Its analytical step has the same timing at 60 and 120 Hz.
+ const dt=Math.min(64,Math.max(1,now-previousTick));previousTick=now;
+ const omega=1/64,decay=Math.exp(-omega*dt);
+ const error=virtualY-goalY,c=velocity+omega*error;
+ virtualY=goalY+(error+c*dt)*decay;
+ velocity=(velocity-omega*c*dt)*decay;
+ if(Math.abs(virtualY-goalY)<.45&&Math.abs(velocity)<.02){scrollTo(0,goalY);glideID=0;return}
+ scrollTo(0,virtualY);
+ glideID=requestAnimationFrame(tickGlide);
+}
+let nativeUntil=0;
+function wheel(e){
+ if(motion.matches||viewer.open||veil.progress||!nav.hidden||!e.cancelable||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey||e.deltaX||!e.deltaY||e.defaultPrevented){cancelGlide();return}
+ const dist=Math.abs(e.deltaY);
+ const notches=e.deltaMode===1||(e.deltaMode===0&&Number.isInteger(dist)&&dist>=100&&(dist%100===0||dist%120===0));
+ if(!notches||performance.now()<nativeUntil){
+   nativeUntil=performance.now()+175;cancelGlide();return
+ }
+ const delta=e.deltaMode===1?e.deltaY*34:e.deltaY;
+ const pos=scrollY;
+ if(glideID&&Math.abs(pos-virtualY)>2)cancelGlide();
+ if(!glideID){goalY=virtualY=pos;velocity=0}
+ else if((goalY-pos)*delta<0){
+   // Cancel the untravelled distance on reversal, retaining only a short
+   // braking phase. Cap it to keep a single notch responsive.
+   goalY=virtualY=pos;
+   velocity=Math.sign(velocity)*Math.min(.32,Math.abs(velocity)*.21,Math.abs(delta)/225);
+ }
+ goalY=Math.min(maxScroll,Math.max(0,goalY+delta));
+ if(!maxScroll||(goalY===pos&&!glideID))return;
+ if(velocity*delta>0)velocity=Math.sign(delta)*Math.min(Math.abs(velocity),Math.abs(goalY-virtualY)/64);
+ e.preventDefault();
+ if(!glideID){previousTick=performance.now();glideID=requestAnimationFrame(tickGlide)}
+}
+addEventListener('wheel',wheel,{passive:false});
+for(const input of ['pointerdown','touchstart','keydown'])addEventListener(input,cancelGlide,{passive:true});
+function cacheScrollNodes(){
+ identity=$('.identity');hint=$('.hero .down');screenPanel=$('.screen');
+ maxScroll=Math.max(0,document.documentElement.scrollHeight-innerHeight);
+ if(!timelines)sections=all('.feature').map(node=>({node,top:node.offsetTop,height:node.offsetHeight}));
+}
+function update(){
+ scheduled=0;
+ const y=scrollY,h=innerHeight,ratio=y/h;
+ const positions=[];
+ if(!timelines&&!motion.matches){
+   for(const el of previewImages){
+     if(el.matches('.cover')){
+       const box=el.getBoundingClientRect();
+       positions.push([el,Math.max(-.035,Math.min(.035,(.5-(box.top+box.height*.5)/h)*.1))]);
+     }
+   }
+ }
+ const panelTop=screenPanel&&!timelines&&!motion.matches?screenPanel.getBoundingClientRect().top/h:null;
+ document.body.classList.toggle('framed',nav.hidden&&route!=='contact'&&(route!=='home'||ratio>.18));
+ if(!timelines){
+   if(!motion.matches&&desktopFlow.matches)sectionFlow(y,h);
+   indicator.style.transform='scaleX('+Math.min(1,Math.max(0,y/(maxScroll||1)))+')';
+   if(hint){
+     hint.style.opacity=motion.matches?'':Math.max(0,1-ratio/.22);
+     hint.style.visibility=!motion.matches&&ratio>.22?'hidden':'';
+   }
+   if(identity&&!motion.matches&&ratio<1.5){
+     const t=Math.min(1,ratio);
+     identity.style.transform='translateY('+t*17+'svh) scale('+(1-.042*t)+')';
+     const q=Math.max(0,Math.min(1,(t-.08)/.53));
+     identity.style.opacity=1-q*q*(3-2*q);
+   }
+   for(const [el,amount] of positions)el.style.setProperty('--drift',amount*100+'%');
+   if(panelTop!==null&&panelTop>-1.4&&panelTop<1.2)
+     screenPanel.firstElementChild.style.transform='scale('+(1-Math.min(.15,Math.abs(panelTop-.1)*.16))+')';
+ }
+}
+function queueUpdate(){if(!scheduled)scheduled=requestAnimationFrame(update)}
+document.addEventListener('scroll',()=>{recentScroll=performance.now();queueUpdate()},{passive:true});
+new ResizeObserver(()=>{cacheScrollNodes();queueUpdate()}).observe(page);
+addEventListener('resize',()=>{cancelGlide();cacheScrollNodes();queueUpdate()});
+motion.addEventListener('change',()=>{cancelGlide();queueUpdate()});
+function openDialog(content){
+ window.resetPen?.();
+ cancelGlide();window.reliefPageChanged();
+ viewer.innerHTML='<button class="dismiss" aria-label="Close dialog">Close &nbsp; ×</button>'+content;
+ viewer.showModal();document.body.classList.add('modal');
+ viewer.querySelector('.dismiss').onclick=()=>viewer.close();
+}
+viewer.onclose=()=>{backstageScroll=null;clearInterval(galleryTimer);gallery=null;viewer.classList.remove('running');document.body.classList.remove('modal');viewer.replaceChildren()};
+function galleryAt(index){
+ pos=(index+gallery.length)%gallery.length;
+ const image=$('.slide img');image.src=src(gallery[pos]);
+ $('.sequence-name').textContent=project?.name||projects.find(p=>p.frames.includes(gallery[pos]))?.name||'Selected works';
+ image.alt=(project?.name||'Selected works')+' — '+(pos+1);
+ $('.count').textContent=pad(pos+1)+' / '+pad(gallery.length);
+ if(!motion.matches){
+   image.getAnimations().forEach(a=>a.cancel());
+   image.animate([{opacity:.35},{opacity:1}],{duration:330});
+   if(viewer.classList.contains('running'))image.animate([{transform:'scale(.958)'},{transform:'scale(1)'}],{duration:2150,easing:'ease-out'});
+ }
+ const preload=new Image();preload.src=src(gallery[(pos+1)%gallery.length]);
+}
+function autoplay(on){
+ viewer.classList.toggle('running',on);
+ clearInterval(galleryTimer);
+ $('.playback').textContent=on?'Pause':'Play';
+ if(on)galleryTimer=setInterval(()=>galleryAt(pos+1),2100);
+}
+function step(n){autoplay(false);galleryAt(pos+n)}
+function view(frames,start=0,play=false){
+ backstageScroll=viewer.querySelector('.making')?viewer.scrollTop:null;
+ viewer.scrollTop=0;
+ gallery=frames;
+ openDialog(`${backstageScroll===null?'':'<button data-boards class="to-boards">← Backstage</button>'}<div class="sequence-name"></div><div class="slide"><img alt=""></div><div class="player"><button data-prev aria-label="Previous image">←</button><span class="count" aria-live="polite"></span><button data-next aria-label="Next image">→</button><button class="playback"></button></div>`);
+ autoplay(play);galleryAt(start);
+}
+let swipe, backstageScroll=null;
+viewer.addEventListener('touchstart',e=>swipe=e.touches[0].clientX,{passive:true});
+viewer.addEventListener('touchend',e=>{
+ const delta=e.changedTouches[0].clientX-swipe;
+ if(gallery&&Math.abs(delta)>45)step(delta<0?1:-1);
+},{passive:true});
+function making(){
+ clearInterval(galleryTimer);gallery=null;
+ viewer.classList.remove('running');
+ const y=backstageScroll||0;
+ backstageScroll=null;
+ openDialog(`<section class="making"><h2>Backstage</h2><p>${project.note}</p><div>${project.frames.map((id,i)=>`<button data-frame="${i}">${img(id,'View frame '+(i+1))}</button>`).join('')}</div></section>`);
+ viewer.scrollTop=y;
+}
+async function copyEmail(){
+ try{await navigator.clipboard.writeText(email);announce('Email copied')}
+ catch{
+  const field=document.createElement('textarea');field.value=email;document.body.append(field);field.select();
+  const ok=document.execCommand('copy');field.remove();announce(ok?'Email copied':email)
+ }
+}
+function updates(){
+ const hostForm=document.forms['portfolio-updates'];
+ if(hostForm?.querySelector('input[name="form-name"]') && location.protocol==='https:'){
+  openDialog(`<section class="newsletter"><h2>Studio updates</h2><p>Leave your email to receive occasional updates about my work.</p>
+    <form name="updates" method="POST"><input type="hidden" name="form-name" value="portfolio-updates"><input hidden name="company" tabindex="-1" autocomplete="off">
+    <label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label><button class="line">Request updates ↗</button></form><p role="status"></p></section>`);
+  const form=viewer.querySelector('form'), status=viewer.querySelector('[role="status"]');
+  form.onsubmit=async event=>{
+   event.preventDefault();const submit=form.querySelector('button');submit.disabled=true;
+   status.textContent='Sending…';
+   try{
+    const result=await fetch('/',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(new FormData(form)).toString()});
+    if(!result.ok)throw Error();
+    status.textContent='Thank you. Your request has been received.';form.remove();
+   }catch{
+    status.innerHTML='Unable to submit. <a class="line" href="mailto:'+email+'?subject=Portfolio%20updates">Request by email ↗</a>';submit.disabled=false;
+   }
+  };
+  return;
+ }
+ openDialog(`<section class="newsletter"><h2>Studio updates</h2><p>Request occasional updates about new work by email. Your mail app will open with a request ready to send.</p><a class="line" href="mailto:${email}?subject=Portfolio%20updates&body=Please%20add%20me%20to%20your%20portfolio%20updates.">Request updates ↗</a></section>`);
+}
+document.addEventListener('click',e=>{
+ const el=e.target.closest('a,button');
+ if(!el)return;
+ if(el.matches('a[href^="#"]')&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){e.preventDefault();go(el.hash);return}
+ const d=el.dataset;
+ if('top' in d)scrollTo({top:0,behavior:motion.matches?'instant':'smooth'});
+ if('down' in d){
+   const target=el.parentNode.nextElementSibling;
+   target.tabIndex=-1;target.focus({preventScroll:true});
+   target.scrollIntoView({behavior:motion.matches?'instant':'smooth'});
+ }
+ if('filter' in d){
+   filter=d.filter;all('[data-filter]').forEach(b=>b.setAttribute('aria-pressed',b===el));results();
+ }
+ if('view' in d){grid=!grid;el.textContent=grid?'List view':'Grid view';results()}
+ if('play' in d)view(stills,0,true);
+ if('series' in d)view(project.frames,0,true);
+ if('frame' in d)view(project.frames,+d.frame);
+ if('making' in d||'boards' in d)making();
+ if('next' in d)step(1);
+ if('prev' in d)step(-1);
+ if(el.classList.contains('playback'))autoplay(el.textContent==='Play');
+ if('copy' in d)copyEmail();
+ if('news' in d)updates();
+});
+document.addEventListener('keydown',e=>{
+ if(viewer.open){
+   if(e.key==='Escape'&&backstageScroll!==null){e.preventDefault();making();return}
+   if(gallery&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();step(e.key==='ArrowRight'?1:-1)}
+   if(gallery&&e.code==='Space'&&!e.target.matches('button')){e.preventDefault();autoplay(!viewer.classList.contains('running'))}
+   return;
+ }
+ if(e.key==='Escape'){if(veil.open)showMenu(false);else if(veil.progress===0&&route!=='home')back.click()}
+});
+function preview(e){
+ const row=e.target.closest('.list .entry');
+ if(row&&$('.peek')&&innerWidth>800){
+  const p=projects.find(q=>q.id===row.dataset.id);
+  crossfade($('.peek'),p.frames[0],p.name);
+  all('.list .entry').forEach(link=>link.classList.toggle('selected',link===row));
+ }
+}
+document.addEventListener('focusin',preview);
+document.addEventListener('pointerover',preview);
+// Only air and soft paper noise. Audio starts on an explicit gesture.
+let audio,volume,filterNode;
+sound.onclick=async()=>{
+ if(!audio){
+  const Context=window.AudioContext||window.webkitAudioContext;
+  if(!Context)return announce('Audio unavailable');
+  audio=new Context();volume=audio.createGain();volume.gain.value=0;volume.connect(audio.destination);
+  const buffer=audio.createBuffer(2,audio.sampleRate*6,audio.sampleRate);
+  for(let c=0;c<2;c++){
+    const data=buffer.getChannelData(c);let sample=0;
+    for(let i=0;i<data.length;i++){sample=.975*sample+.025*(Math.random()*2-1);data[i]=sample}
+  }
+  const air=audio.createBufferSource();air.buffer=buffer;air.loop=true;
+  filterNode=audio.createBiquadFilter();filterNode.type='lowpass';filterNode.frequency.value=480;
+  air.connect(filterNode).connect(volume);air.start();
+ }
+ await audio.resume();
+ const on=sound.getAttribute('aria-pressed')!=='true';
+ sound.setAttribute('aria-pressed',on);sound.lastElementChild.textContent=on?'Sound on':'Sound off';
+ volume.gain.setTargetAtTime(on?.29:0,audio.currentTime,.13);
+};
+document.addEventListener('pointerover',e=>{
+ if(!audio||!e.target.closest('a,button'))return;
+ const f=filterNode.frequency,t=audio.currentTime;
+ f.cancelScheduledValues(t);f.setTargetAtTime(1650,t,.065);f.setTargetAtTime(430,t+.14,.18);
+});
+render();
+
+// Load the type and first still in parallel. Navigation is never gated by the intro.
+const loadLayer=$('#load');
+if(motion.matches||route!=='home')loadLayer.remove();
+else{
+ const poster=new Image();poster.src=src(169);
+ const resources=[window.plasterReady,document.fonts.load('1em Instrument'),document.fonts.load('italic 1em Instrument'),document.fonts.load('1em DM'),poster.decode()];
+ let completed=0,progress=0;
+ resources.forEach(job=>job.then(()=>completed++,()=>completed++));
+ const started=performance.now();
+ const tick=now=>{
+   if(!loadLayer.isConnected)return;
+   const done=now-started>1450||progress>=99;
+   progress+=(100*completed/resources.length-progress)*.22;
+   $('#percent').textContent=done?100:Math.floor(progress);
+   if(done){
+    loadLayer.classList.add('done');setTimeout(()=>loadLayer.remove(),480);
+   }else requestAnimationFrame(tick);
+ };
+ const skip=()=>loadLayer.remove();
+ for(const event of ['wheel','pointerdown','keydown','touchstart'])addEventListener(event,skip,{once:true,passive:true});
+ requestAnimationFrame(tick);
+}
