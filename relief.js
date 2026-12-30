@@ -20,7 +20,7 @@
    x=clamp(x);
    return x*x*x*(10+x*(6*x-15));
  }
- let gesture=null,brushes=[],loaded=false;
+ let direct=false,gesture=null,brushes=[],loaded=false;
  let sandX=0,sandY=0,lightX=0,lightY=0,frameTime=0;
  let panels=[],samples=[],last=null,raf=0,measureFrame=0,cleared=true;
  let width,height,ratio,mw,mh,mask,renderer;
@@ -63,6 +63,7 @@
  }
  function scheduleLayout(){if(!measureFrame)measureFrame=requestAnimationFrame(layout)}
  function clear(){
+   direct=false;stage.classList.remove("direct");
    samples=[];last=null;sandX=sandY=0;frameTime=0;gesture=null;
    if(raf)cancelAnimationFrame(raf);
    raf=0;cleared=true;
@@ -71,9 +72,11 @@
  function resize(){
    clear();
    width=innerWidth;height=innerHeight;
-   ratio=Math.min(1.75,Math.max(devicePixelRatio,1.22),Math.sqrt((touchScreen.matches?1720000:2350000)/(width*height)));
+   ratio=Math.min(1.75,Math.max(devicePixelRatio,1.22),Math.sqrt((touchScreen.matches?1050000:2350000)/(width*height)));
    surface.width=Math.round(width*ratio);surface.height=Math.round(height*ratio);
-   const cell=Math.max(3.5,width/430);
+   // The mask is bilinearly sampled by the shader. Scale it with the
+   // brush instead of rasterising hundreds of overlapping full-size dabs.
+   const cell=touchScreen.matches?clamp(Math.min(width,height)/112,4.4,7.5):Math.max(3.5,width/430);
    mw=Math.ceil(width/cell);mh=Math.ceil(height/cell);
    mask=new Uint8Array(mw*mh);
    const radius=clamp(Math.min(height,width)*(touchScreen.matches?.409:.317),128,348);
@@ -94,26 +97,29 @@
  }
  function record(x,y,weight=0,amplitude=1){
    const ambient=weight===3;
-   if(stage.classList.contains("inking")||reduced.matches||document.hidden||document.body.classList.contains('modal'))return;
+   if(stage.classList.contains("inking")||(reduced.matches&&!direct)||document.hidden||document.body.classList.contains('modal'))return;
    const t=performance.now(),offset=scrollY;
    const gap=last?Math.hypot(x-last.x,y-last.y):Infinity;
    if(!last||last.ambient!==ambient){lightX=x;lightY=y}
    if(weight!==2&&(gap===0||gap<2&&last&&t-last.t<52))return;
    const start=weight!==2&&last&&last.ambient===ambient&&t-last.t<115&&gap<width*.65&&Math.abs(offset-last.offset)<height*.30?last:null;
    const length=start?Math.hypot(x-start.x,y+offset-start.y-start.offset):0;
-   const steps=start?clamp(Math.ceil(length/12),1,40):1;
+   const coarse=touchScreen.matches;
+   const spacing=coarse?clamp(Math.min(width,height)*.033,13,28):12;
+   const steps=start?clamp(Math.ceil(length/spacing),1,40):1;
    const from=start||{x,y,t,offset};
    for(let i=1;i<=steps;i++){
      const f=i/steps;
      const px=from.x+f*(x-from.x),py=from.y+from.offset+f*(y+offset-from.y-from.offset);
      const prev=samples.at(-1);
-     if(weight===2||!prev||Math.abs(px-prev.x)+Math.abs(py-prev.y)>5||t-prev.t>40)
+     if(weight===2||!prev||Math.abs(px-prev.x)+Math.abs(py-prev.y)>(coarse?spacing*.62:5)||t-prev.t>(coarse?65:40))
        samples.push({x:px,y:py,weight,ambient,amplitude,t:from.t+f*(t-from.t)});
    }
    last={x,y,t,offset,ambient};
    // Decimate the old part of fast, high-frequency strokes without cutting
    // off their fading tail when the display runs at 120 Hz.
-   if(samples.length>330)samples=samples.filter((p,i)=>i>=170||i%2===0);
+   const limit=coarse?76:330;
+   if(samples.length>limit)samples=samples.filter((p,i)=>i>=limit*.55||i%2===0);
    if(!raf)raf=requestAnimationFrame(draw);
  }
  // Maximum coverage rather than accumulating opacity: moving slowly and moving
@@ -123,9 +129,9 @@
 
    let priorX=-1e5,priorY=-1e5,priorGain=-1;
    for(const p of samples){
-     const {stamp,stride,kernel}=brushes[p.weight];
-     const age=now-p.t;
-     const strength=p.amplitude*(p.release?1-press((now-p.release)/380):1);
+     const brush=brushes[p.weight],{stamp,stride,kernel}=brush;
+     const age=direct?Math.min(550,now-p.t+480):now-p.t;
+     const strength=p.amplitude*(direct?1-ease((now-p.t-250)/320):1)*(p.release?1-press((now-p.release)/380):1);
      if(strength<.002)continue;
      const spread=p.weight===2;
      // The centre lifts before the skirt. The skirt subsides first.
@@ -140,6 +146,28 @@
      const left=Math.max(0,cx-stamp),right=Math.min(mw,cx+stamp+2);
      const top=Math.max(0,cy-stamp),bottom=Math.min(mh,cy+stamp+2);
      minX=Math.min(minX,left);minY=Math.min(minY,top);maxX=Math.max(maxX,right);maxY=Math.max(maxY,bottom);
+     // A touch sample stays on the paper while it fades. Reuse its
+     // subpixel stamp until scrolling changes the sampling grid.
+     const w=right-left;
+     if(p.cache&&p.offset===offset&&p.brush===brush){
+       const a=strength*edge,b=strength*(gain-edge)/255;
+       let i=0;
+       for(let v=top;v<bottom;v++){
+         let k=v*mw+left;
+         for(let end=k+w;k<end;k++){
+           const value=p.cache[i++];
+           if(value<=mask[k])continue;
+           const alpha=value*(a+b*value);
+           if(alpha>mask[k])mask[k]=alpha;
+         }
+       }
+       continue;
+     }
+     const save=touchScreen.matches&&!p.cache;
+     if(save){
+       p.cache=new Uint8Array(w*(bottom-top));p.offset=offset;p.brush=brush;
+     }
+     let index=0;
      for(let v=top;v<bottom;v++){
        const row=v-cy+stamp;
        let s=row*stride+left-cx+stamp;
@@ -149,6 +177,7 @@
          const upper=row<stride?(col<stride?kernel[s]*(1-sub):0)+(col?kernel[s-1]*sub:0):0;
          const lower=row>0?(col<stride?kernel[s-stride]*(1-sub):0)+(col?kernel[s-stride-1]*sub:0):0;
          const k0=upper+(lower-upper)*frac;
+         if(save)p.cache[index++]=k0+.5;
          const alpha=strength*k0*(edge+(gain-edge)*(k0/255));
          if(mask[k]<alpha)mask[k]=alpha;
        }
@@ -160,19 +189,19 @@
    // Hold just the last dab at full height. Earlier points still fade normally.
    if(gesture?.touch&&samples.length){
      const tip=samples.at(-1);
-     tip.t=Math.max(tip.t,now-500);
+     tip.t=Math.max(tip.t,now-(direct?100:500));
    }
-   while(samples.length&&now-samples[0].t>=ttl)samples.shift();
-   if(!samples.length||document.hidden||reduced.matches){clear();return}
+   while(samples.length&&now-samples[0].t>=(direct?570:ttl))samples.shift();
+   if(!samples.length||document.hidden||(reduced.matches&&!direct)){clear();return}
    const offset=scrollY;
-   const follow=1-Math.exp(-Math.min(80,frameTime?Math.max(0,now-frameTime):16)/99);
+   const follow=direct?1:1-Math.exp(-Math.min(80,frameTime?Math.max(0,now-frameTime):16)/99);
    lightX+=(last.x-lightX)*follow;
    lightY+=(last.y-lightY)*follow;
    // Sand follows the hand with inertia, then settles. A single tap
    // raises a little crest too. No separate clock runs on the idle page.
    const unit=Math.min(width,height);
    const inertia=1-Math.exp(-Math.min(84,frameTime?Math.max(0,now-frameTime):16)/318);
-   const gust=Math.exp(-Math.max(0,now-last.t-345)/436);
+   const gust=direct?0:Math.exp(-Math.max(0,now-last.t-345)/436);
    const sweep=clamp((last.x-lightX)/unit*3.5,-1,1);
    const rise=clamp((last.y-lightY)/unit*2.8,-1,1);
    sandX+=(gust*(9.5+22*sweep)-sandX)*inertia;
@@ -222,14 +251,13 @@
  }
  function gpu(gl){
    const carvings=createCarvings(gl);
-   // Warm one mesh per idle slot during the introduction. A direct visit
-   // with motion disabled keeps all three buffers unallocated.
+   // Warm meshes in idle slots, including for direct touch in reduced motion.
    const queue=[2,0,1,3];
    const schedule=window.requestIdleCallback
      ?fn=>window.requestIdleCallback(fn,{timeout:900})
      :fn=>setTimeout(fn,125);
    function prepare(){
-     if(!queue.length||reduced.matches||gl.isContextLost()||gl.canvas!==surface)return;
+     if(!queue.length||(reduced.matches&&!touchScreen.matches)||gl.isContextLost()||gl.canvas!==surface)return;
      if(!raf&&!document.hidden)carvings.upload(queue.shift());
      if(queue.length&&!raf&&!document.hidden)schedule(prepare);
    }
@@ -751,7 +779,7 @@ void main(){
    return {
      resize(){
        // Preserve detail on small screens and cap the cost on 4K displays.
-       const scale=Math.min(1.4,Math.sqrt((touchScreen.matches?1410000:2250000)/(width*height)));
+       const scale=Math.min(1.4,Math.sqrt((touchScreen.matches?820000:2250000)/(width*height)));
        sw=Math.round(width*scale);sh=Math.round(height*scale);
        step=Math.max(2,Math.ceil(Math.sqrt(width*height/430000)*2)*.5);
        const span=cells*step;
@@ -882,7 +910,7 @@ void main(){
      clear();return;
    }
    if(document.hidden)return;
-   if(loaded&&renderer?.soak&&!reduced.matches){
+   if(loaded&&renderer?.soak&&(!reduced.matches||touchScreen.matches)){
      stage.classList.remove('substitute');
      const follow=1-Math.exp(-Math.min(100,Math.max(12,time-prior))/114);
      prior=time;
@@ -924,7 +952,7 @@ void main(){
  button.addEventListener('pointerleave',closePreview);
  button.addEventListener('pointercancel',closePreview);
  function moveLamp(e){
-   if(!e.isPrimary||!menuOpen||reduced.matches||inkRadius!==destination)return;
+   if(!e.isPrimary||!menuOpen||(reduced.matches&&e.pointerType!=='touch')||inkRadius!==destination)return;
    aimX=.20+.58*e.clientX/width;aimY=.08+.56*e.clientY/height;
    wakeInk();
  }
@@ -1054,21 +1082,27 @@ void main(){
    // One stream for the pen, mouse and fingertip. The browser cancels it
    // when a vertical pan or pinch takes over.
    if(e.pointerType==='touch'&&gesture?.id!==e.pointerId)return;
+   if(e.pointerType!=='touch'&&reduced.matches)return;
    const pressed=gesture?.touch||!!(gesture&&e.buttons===1&&paper(e));
    record(e.clientX,e.clientY,pressed?1:0);
  },{passive:true});
  addEventListener('pointerdown',e=>{
    clearPress();
-   if(!e.isPrimary||e.button!==0||reduced.matches||e.target.closest('a,button,input,dialog'))return;
+   if(!e.isPrimary||e.button!==0||(reduced.matches&&e.pointerType!=='touch')||e.target.closest('a,button,input,dialog'))return;
    const touch=e.pointerType==='touch';
    if(touch||paper(e)){
+     // Reduced motion keeps the paper still until touched. The user controls
+     // the light directly, with no automatic sweep, wind or expanding tap.
+     if(touch&&reduced.matches&&!stage.classList.contains('inking')){
+       direct=true;stage.classList.add('direct');
+     }
      gesture={x:e.clientX,y:e.clientY,id:e.pointerId,time:performance.now(),offset:scrollY,touch};
      record(e.clientX,e.clientY,touch?1:0);
    }
  },{passive:true});
  addEventListener('pointerup',e=>{
    const g=gesture;clearPress();
-   if(!g||g.id!==e.pointerId||g.moved||!paper(e)||Math.abs(scrollY-g.offset)>6||
+   if(direct||!g||g.id!==e.pointerId||g.moved||!paper(e)||Math.abs(scrollY-g.offset)>6||
       Math.hypot(e.clientX-g.x,e.clientY-g.y)>9||performance.now()-g.time>480)return;
    record(g.x,g.y,2);
  },{passive:true});

@@ -4,6 +4,21 @@ const page = $('#page'), menu = $('#menu'), nav = $('#navigation'), back = $('#b
 const viewer = $('#viewer'), cursor = $('#cursor'), sound = $('#sound');
 const email = 'LongKitHang@yahoo.com.hk';
 const vimeo = 'https://vimeo.com/232722435';
+// Give touch devices independent glyphs without changing the accessible name.
+if(matchMedia('(any-pointer:coarse)').matches || navigator.maxTouchPoints){
+ const title=$('.identity h1');
+ title.setAttribute('aria-label',title.textContent);
+ for(const node of [...title.childNodes]){
+   const word=document.createElement(node.nodeType===3?'span':'em');
+   word.className='name-word';
+   for(const ch of node.textContent.trim()){
+     const unit=document.createElement('span');
+     unit.className='ink-unit';unit.textContent=ch;word.append(unit);
+   }
+   node.replaceWith(word);
+   if(word.tagName==='SPAN')word.after(' ');
+ }
+}
 const hero = page.innerHTML;
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const src = id => 'images/'+id+'.webp';

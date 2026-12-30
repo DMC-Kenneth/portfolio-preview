@@ -36,6 +36,8 @@ main:focus{outline:none}
 .identity{margin-top:-2vh}
 .hero h1{font-size:min(11.4vw,23vh);letter-spacing:-.058em;line-height:1.1;color:#11110f}
 .hero em{letter-spacing:-.05em}
+.hero .name-word{display:inline-block;white-space:nowrap}
+.ink-unit{display:inline-block;pointer-events:none}
 .identity p{margin-top:2.1vw;display:flex;gap:1em;align-items:center;justify-content:center;font-size:clamp(14px,1.15vw,22px);letter-spacing:-.02em}
 .identity s{height:3px;width:3px;border-radius:50%;background:currentColor}
 .down{position:absolute;display:flex;align-items:center;gap:13px;font-size:14px;bottom:calc(var(--center) - 23px);height:46px;left:50%;transform:translateX(-50%)}
@@ -594,7 +596,7 @@ body.framed #reading{opacity:.75}
  }
 }
 @media(prefers-reduced-motion:reduce){
- #reading,#relief:not(.inking){display:none}
+ #reading,#relief:not(.inking):not(.direct){display:none}
  .montage,.identity,.cover img{transform:none!important;opacity:1!important}
 }
 
@@ -642,6 +644,14 @@ body.framed #reading{opacity:.75}
 @media(max-width:800px){#navigation .modelsLink{font-size:13px}}
 @media(max-height:660px){#navigation .modelsLink{position:static;translate:none;align-self:end;margin-bottom:6px}#navigation .choices{padding-block:55px 6px}}
 
+/* A soft, clipped lens samples the already loaded photo. Labels stay above it. */
+.lead button,.gallery button{position:relative}
+.touch-lens{
+ position:absolute;top:0;left:0;z-index:1;pointer-events:none;transform-origin:0 0;
+ background-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-repeat:no-repeat;
+ -webkit-mask-image:radial-gradient(closest-side,#000 22%,#000c 45%,transparent 96%);
+ mask-image:radial-gradient(closest-side,#000 22%,#000c 45%,transparent 96%)
+}
 /* Touch layouts and safe areas for Safari, including standalone mode. */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 @media (any-pointer:coarse){

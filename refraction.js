@@ -69,10 +69,87 @@
  let target=null,frame=0,last=0,move=0,x=0,y=0,cx=0,cy=0,vx=0,vy=0,force=0;
  let inside=false,photo=false,radius=0,amplitude=0;
  const now=()=>performance.now();
- let finger=null;
+ let finger=null,parts=null,lens=null;
+ function photoLens(img){
+   const holder=img.parentElement;
+   if(!holder.matches('.cover,.montage,.peek,.lead button,.gallery button')||!img.naturalWidth)return null;
+   const a=holder.getBoundingClientRect(),b=img.getBoundingClientRect(),css=getComputedStyle(img);
+   const sx=holder.offsetWidth/a.width,sy=holder.offsetHeight/a.height;
+   const spot=document.createElement('div');
+   spot.style.opacity=0;spot.className='touch-lens';spot.setAttribute('aria-hidden','true');
+   Object.assign(spot.style,{width:b.width*sx+'px',height:b.height*sy+'px',
+     backgroundImage:'url("'+img.currentSrc+'")',backgroundPosition:css.objectPosition,
+     backgroundSize:css.objectFit==='contain'?'contain':'cover'});
+   holder.append(spot);
+   return {spot,sx,sy,left:b.left,top:b.top,x:(b.left-a.left)*sx,y:(b.top-a.top)*sy};
+ }
+ function magnify(){
+   const {spot,sx,sy,left,top,x,y}=lens;
+   const u=(cx-left)*sx,v=(cy-top)*sy,f=force*(reduce.matches?.55:1);
+   const z=1+.19*f;
+   const pos=(u-radius)+'px '+(v-radius)+'px';
+   spot.style.maskSize=spot.style.webkitMaskSize=(2*radius)+'px '+(2*radius)+'px';
+   spot.style.maskPosition=spot.style.webkitMaskPosition=pos;
+   spot.style.transform='translate3d('+(x+u*(1-z))+'px,'+(y+v*(1-z))+'px,0) scale('+z+')';
+   spot.style.opacity=Math.min(1,f*1.8);
+ }
+ // Filtering a whole composited text block can clip WebKit tiles. On touch,
+ // move only the live letters or words near the contact, never the whole bitmap.
+ function measureInk(el){
+   const copy=el.matches('.summary')?el.querySelector('a:not(.line)'):el;
+   if(copy?.matches('.statement h2,.aside h3,.summary a')&&!copy.children.length){
+     const words=copy.textContent.split(/(\s+)/).map(word=>{
+       if(!word.trim())return word;
+       const span=document.createElement('span');span.className='ink-unit';span.textContent=word;return span;
+     });
+     copy.replaceChildren(...words);
+   }
+   const units=[...el.querySelectorAll('.ink-unit')];
+   if(el.matches('.identity'))units.push(el.querySelector('p'));
+   if(!units.length)units.push(el);
+   return units.map(node=>{
+     const b=node.getBoundingClientRect();
+     return {node,x:b.left+b.width/2,y:b.top+b.height/2,w:b.width,h:b.height,
+       glyph:node.parentElement.matches('.name-word'),active:false};
+   });
+ }
+ function resetPart(p){
+     p.node.style.removeProperty('translate');
+     p.node.style.removeProperty('scale');
+     p.node.style.removeProperty('rotate');
+     p.active=false;
+ }
+ function clearInk(){
+   if(parts)for(const p of parts)if(p.active)resetPart(p);
+ }
+ function bend(){
+   const motion=reduce.matches?.56:1;
+   const drag=Math.max(-1,Math.min(1,vx*1.22));
+   for(const p of parts){
+     const dx=p.x-cx,dy=p.y-cy;
+     const rx=radius+(p.glyph?0:p.w*.44),ry=radius+p.h*.28;
+     const d=Math.max(0,1-dx*dx/(rx*rx)-dy*dy/(ry*ry));
+     if(!d){
+       if(p.active)resetPart(p);
+       continue;
+     }
+     const amount=d*d*force*motion;
+     const weight=p.glyph?1:.58;
+     const lift=weight*amount;
+     const tx=(Math.max(-9,Math.min(9,dx*.093))+drag*5.5)*lift;
+     const ty=(Math.max(-6,Math.min(6,dy*.08))-5)*lift;
+     p.node.style.translate=tx.toFixed(2)+'px '+ty.toFixed(2)+'px';
+     p.node.style.scale=(1+lift*(p.glyph?.072:.036)).toFixed(3)+' '+(1+.19*lift).toFixed(3);
+     p.node.style.rotate=((drag*2.8-3*dx/rx)*lift).toFixed(2)+'deg';
+     p.active=true;
+   }
+ }
+
  function reset(){finger=null;hide();release()}
  function release(){
    cancelAnimationFrame(frame);frame=0;last=0;force=0;
+   clearInk();parts=null;
+   lens?.spot.remove();lens=null;
    if(target)target.classList.remove('refracting');
    target=null;inside=false;
  }
@@ -84,14 +161,19 @@
    const held=finger!==null&&inside;
    const goal=held?1:inside?Math.exp(-Math.max(0,age-90)/175):0;
    force+=(goal-force)*(1-Math.exp(-dt/(goal>force?58:112)));
-   const catchup=1-Math.exp(-dt/54);
+   const catchup=1-Math.exp(-dt/(parts||lens?35:54));
    const dx=(x-cx)*catchup,dy=(y-cy)*catchup;
    vx+=(dx/dt-vx)*(1-Math.exp(-dt/69));
    vy+=(dy/dt-vy)*(1-Math.exp(-dt/69));
    cx+=dx;cy+=dy;
    if(!held&&(age>1120||(force<.012&&goal<.01))){
-     target.classList.remove("refracting");force=0;last=0;vx=vy=0;
-     if(!inside)release();
+     clearInk();target.classList.remove("refracting");force=0;last=0;vx=vy=0;
+     if(!inside||parts||lens)release();
+     return;
+   }
+   if(parts||lens){
+     if(lens)magnify();else bend();
+     if(!held||age<470)frame=requestAnimationFrame(paint);
      return;
    }
    const b=target.getBoundingClientRect();
@@ -126,14 +208,15 @@
  }
  function track(e){
    const touch=e.pointerType==='touch';
-   if(touch?finger!==e.pointerId:finger!==null||e.pointerType!=='mouse'||!fine.matches)return;
-   if(reduce.matches)return reset();
+   if(touch&&finger!==e.pointerId)return;
+   if(!touch&&(finger!==null||e.pointerType!=='mouse'||!fine.matches))return;
+   if(reduce.matches&&!touch)return reset();
    // Touch implicitly captures the first element, even after crossing a letter or image.
    const hit=touch?document.elementFromPoint(e.clientX,e.clientY):e.target;
    if(!touch&&e.buttons&&!hit?.closest('.hero'))return reset();
    const item=hit?.closest(active);
    const zone=hit?.closest('.hero')||item;
-   if(!zone||hit.closest('.line,dialog,.down')||!CSS.supports('filter','url(#paper-lens)')){
+   if(!zone||hit.closest('.line,dialog,.down')||(!touch&&!CSS.supports('filter','url(#paper-lens)'))){
      hide();return leave()
    }
    if(!touch)show(zone,e);
@@ -141,10 +224,13 @@
    // WebKit can drop composited children when their clipping parent is filtered.
    const picture=item.matches(media);
    const el=picture?item.querySelector('img:not(.prior)')||item:item;
-   if(!ready)prepare();
+   const native=touch||navigator.maxTouchPoints>0;
+   if(!native&&!ready)prepare();
    const t=now();
    if(el!==target){
      release();target=el;photo=picture;
+     if(native&&picture)lens=photoLens(el);
+     if(native&&!lens)parts=measureInk(el);
      const rect=el.getBoundingClientRect();
      const size=Math.min(rect.width,Math.max(rect.height*1.5,85));
      radius=photo?Math.min(247,size*.56,innerWidth*.19):Math.min(216,Math.max(78,size*.73),innerWidth*.16);
@@ -161,7 +247,7 @@
  }
  document.addEventListener('pointerdown',e=>{
    reset();
-   if(e.pointerType!=='touch'||!e.isPrimary||reduce.matches||e.target.closest('dialog,input,.down,#menu,#sound,#all,.mark'))return;
+   if(e.pointerType!=='touch'||!e.isPrimary||e.target.closest('dialog,input,.down,#menu,#sound,#all,.mark'))return;
    finger=e.pointerId;
    track(e);
  },{passive:true});

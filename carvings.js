@@ -177,6 +177,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
  in float coverage;
  uniform vec3 eye,light;
  uniform sampler2DShadow shadowMap;
+ uniform bool compact;
  uniform highp sampler2D gypsum,basinA,basinB;
  uniform bool studio,dark;
 
@@ -210,8 +211,9 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    float theta=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
    vec2 axis=vec2(cos(theta),sin(theta));
    float sum=0.,weight=0.;
-   for(int i=0;i<18;i++){
-     float r=(float(i)+.5)/18.;
+   int taps=studio?18:(compact?9:18);
+   for(int i=0;i<taps;i++){
+     float r=(float(i)+.5)/float(taps);
      vec2 delta=px*axis*sqrt(r);
      axis=mat2(-.737369,.67549,-.67549,-.737369)*axis;
      float w=1.-.83*r;weight+=w;
@@ -498,7 +500,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    gl.uniform2fv(u.wind,config.wind||[0,0]);
    if(!shadow){gl.uniform1i(u.gypsum,9);gl.uniform1i(u.basinA,10);gl.uniform1i(u.basinB,11)}
    if(!shadow){
-     gl.uniform3fv(u.light,light);gl.uniform1i(u.shadowMap,3);gl.uniform1i(u.dark,dark);
+     gl.uniform3fv(u.light,light);gl.uniform1i(u.shadowMap,3);gl.uniform1i(u.compact,!studio&&sculptures[0][1]<600);gl.uniform1i(u.dark,dark);
    }
    if(studio){
      const [i,center,scale,,orientation]=items[0], [,,,sx,sy]=sculptures[i];
@@ -516,7 +518,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
      // The individual patches share an identical origin and spacing, aligned
      // to the page, so a slow scroll cannot change the sampling phase.
      const [l,t,r,b]=config.clip;
-     const pitch=Math.max(sculptures[0][1]<600?1.86:1.53,Math.sqrt(size[0]*size[1]/510000));
+     const pitch=Math.max(sculptures[0][1]<600?2.18:1.53,Math.sqrt(size[0]*size[1]/510000));
      const n=96,span=n*pitch;
      const g=grid(n,n,1,1,false);
      gl.bindVertexArray(g.vao);gl.uniform1f(u.pitch,pitch);
