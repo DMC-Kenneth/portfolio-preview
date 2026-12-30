@@ -53,11 +53,8 @@ function announce(s){
 function showMenu(open){
  if(open===!nav.hidden)return;
  nav.hidden=!open;
- window.reliefPageChanged();cancelGlide();
- if(!motion.matches){
-   page.getAnimations().forEach(anim=>anim.cancel());
-   if(!open)page.animate([{opacity:0,transform:'translateY(14px)'},{opacity:1,transform:'none'}],{duration:540,easing:'ease-out'});
- }
+ cancelGlide();window.menuInk(open);
+ if(!motion.matches)page.getAnimations().forEach(anim=>anim.cancel());
  cursor.classList.remove('visible');
  all('.choices a').forEach(link=>{if(link.hash===(location.hash||'#home'))link.setAttribute('aria-current','page');else link.removeAttribute('aria-current')});
  menu.setAttribute('aria-expanded',open);
@@ -216,7 +213,7 @@ function render(restore=0){
 let moving;
 function transition(change,hash,reverse=false){
  cancelGlide();
- if(motion.matches||!document.startViewTransition||document.hidden){change();return}
+ if(!nav.hidden||motion.matches||!document.startViewTransition||document.hidden){change();return}
  moving?.skipTransition();
  const oldID=project?.id;
  const id=reverse?oldID:hash?.startsWith('#project/')?hash.split('/')[1]:null;

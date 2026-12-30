@@ -90,10 +90,10 @@
    try{renderer?.resize()}catch(error){
      console.warn('Unable to start WebGL mesh',error);fallback();return
    }
-   scheduleLayout();
+   scheduleLayout();refreshInk();
  }
  function record(x,y,weight=0){
-   if(reduced.matches||document.hidden||document.body.classList.contains('modal'))return;
+   if(stage.classList.contains("inking")||reduced.matches||document.hidden||document.body.classList.contains('modal'))return;
    const t=performance.now(),offset=scrollY;
    const gap=last?Math.hypot(x-last.x,y-last.y):Infinity;
    if(!last){lightX=x;lightY=y}
@@ -487,7 +487,7 @@ void main(){
    // and reduced-motion visitors do not pay for distant panels.
    const pending=new Set();
    function warm(){
-     if(reduced.matches||document.hidden||gl.isContextLost())return;
+     if(stage.classList.contains("inking")||reduced.matches||document.hidden||gl.isContextLost())return;
      const y=scrollY;
      for(const p of panels){
        if(p.a>y+height*2.2||p.b<y-height)continue;
@@ -525,8 +525,92 @@ void main(){
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
    const castSurface=create(gl.TEXTURE4),reliefFB=gl.createFramebuffer(),zbuf=gl.createRenderbuffer();
-   const finish=makeProgram("precision highp float;\nprecision highp sampler2D;\nuniform sampler2D castSurface;\nuniform float density;\nuniform bool black;\nout vec4 color;\n// Shade the fine crevice where the rising cast meets its paper backing.\n// Channels are radiance, height, cast ID and coverage, all from the same eye.\nvoid main(){\n vec2 px=1./vec2(textureSize(castSurface,0)),uv=gl_FragCoord.xy*px;\n vec4 c=texture(castSurface,uv);\n if(c.a<.004)discard;\n vec2 d=px*clamp(.78*density,.85,1.6);\n vec4 e=texture(castSurface,uv+vec2(d.x,0.)),w=texture(castSurface,uv-vec2(d.x,0.));\n vec4 n=texture(castSurface,uv+vec2(0.,d.y)),s=texture(castSurface,uv-vec2(0.,d.y));\n vec4 diff=(vec4(e.g,w.g,n.g,s.g)-c.g)*96.;\n float close=dot(smoothstep(vec4(.84),vec4(5.6),diff),vec4(.25));\n float shadow=0.;\n const vec2 rays[8]=vec2[8](vec2(.32,.13),vec2(-.38,.21),vec2(-.12,-.41),vec2(.16,.52),\n   vec2(.62,-.26),vec2(-.67,-.39),vec2(.49,.73),vec2(-.47,.88));\n for(int i=0;i<8;i++){\n    vec4 tap=texture(castSurface,uv+px*(9.*density)*rays[i]);\n    float height=(tap.g-c.g)*96.;\n    shadow+=smoothstep(1.6,11.,height)*tap.a;\n }\n float ao=.093*close+.019*shadow;\n // Subpixel edge smoothing, leaving the broad planes of plaster untouched.\n vec4 a=vec4(e.a,w.a,n.a,s.a);\n float avg=dot(vec4(e.r,w.r,n.r,s.r),a)/max(.001,dot(a,vec4(1.)));\n float edge=smoothstep(.025,.21,max(max(abs(e.r-w.r),abs(n.r-s.r)),abs(avg-c.r)));\n float luminance=mix(c.r,avg,.34*edge)-ao*c.a*(black?.55:1.);\n float dust=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;\n luminance+=dust*(black?.009:.017)*c.a;\n color=vec4((vec3(luminance)+vec3(.004,.002,-.008))*c.a,c.a);\n}\n");
-   const finishLoc=uniforms(finish,'castSurface density black');
+   const fibres=gl.createTexture();
+   gl.activeTexture(gl.TEXTURE12);gl.bindTexture(gl.TEXTURE_2D,fibres);
+   const specks=new Uint8Array(256*256);
+   let seed=711;
+   for(let i=0;i<specks.length;i++){
+     seed=(Math.imul(1664525,seed)+1013904223)>>>0;specks[i]=seed>>>24;
+   }
+   gl.texImage2D(gl.TEXTURE_2D,0,gl.R8,256,256,0,gl.RED,gl.UNSIGNED_BYTE,specks);
+   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+   const finish=makeProgram(`precision highp float;
+precision highp sampler2D;
+uniform sampler2D castSurface;
+uniform float density;
+uniform bool black;
+out vec4 color;
+uniform sampler2D fibre;
+uniform vec2 sheet;
+uniform float radius;
+float noiseAt(vec2 p){
+  vec2 i=floor(p), f=fract(p);
+  return texture(fibre,(i+.5+f*f*(3.-2.*f))/256.).r-.5;
+}
+// A capillary front with a diffuse wash ahead of the pigment. The paper
+// coordinates are fixed so the edge remembers its path when it reverses.
+float soak(vec2 uv){
+  vec2 d=(1.-uv)*sheet;
+  float dist=length(d);
+  float w=clamp(radius*.33,23.,122.);
+  float gap=radius-dist;
+  if(gap>2.*w)return 1.;
+  if(gap< -2.*w)return 0.;
+  vec2 p=d/(w*1.18);
+  p+=.58*vec2(noiseAt(p*1.64+6.),noiseAt(p*1.89+77.));
+  mat2 rot=mat2(1.67,1.24,-1.24,1.67);
+  float f=0.,a=1.12;
+  for(int j=0;j<6;j++){
+    f+=a*noiseAt(p);
+    p=rot*p+vec2(4.1,8.9);
+    a*=.56;
+  }
+  float t=gap/w+f;
+  return .16*smoothstep(-.58,.06,t)+.53*smoothstep(-.24,.14,t)+.31*smoothstep(-.09,.63,t);
+}
+
+// Shade the fine crevice where the rising cast meets its paper backing.
+// Channels are radiance, height, cast ID and coverage, all from the same eye.
+void main(){
+ vec2 px=1./vec2(textureSize(castSurface,0)),uv=gl_FragCoord.xy*px;
+ vec4 c=texture(castSurface,uv);
+ if(black){
+   float opacity=soak(uv);
+   if(opacity<.001)discard;
+   vec2 s=px*1.74*density;
+   float slope=texture(castSurface,uv+s).g+texture(castSurface,uv-s).g-2.*c.g;
+   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+   float l=c.a>.5?c.r:.076;
+   float v=clamp(.052+.59*(l-.095)+.94*pow(max(l-.112,0.),1.35)-.58*max(0.,slope)+grain*.017,.012,.36);
+   color=vec4(vec3(v,v,v+.004)*opacity,opacity);
+   return;
+ }
+ if(c.a<.004)discard;
+ vec2 d=px*clamp(.78*density,.85,1.6);
+ vec4 e=texture(castSurface,uv+vec2(d.x,0.)),w=texture(castSurface,uv-vec2(d.x,0.));
+ vec4 n=texture(castSurface,uv+vec2(0.,d.y)),s=texture(castSurface,uv-vec2(0.,d.y));
+ vec4 diff=(vec4(e.g,w.g,n.g,s.g)-c.g)*96.;
+ float close=dot(smoothstep(vec4(.84),vec4(5.6),diff),vec4(.25));
+ float shadow=0.;
+ const vec2 rays[8]=vec2[8](vec2(.32,.13),vec2(-.38,.21),vec2(-.12,-.41),vec2(.16,.52),
+   vec2(.62,-.26),vec2(-.67,-.39),vec2(.49,.73),vec2(-.47,.88));
+ for(int i=0;i<8;i++){
+    vec4 tap=texture(castSurface,uv+px*(9.*density)*rays[i]);
+    float height=(tap.g-c.g)*96.;
+    shadow+=smoothstep(1.6,11.,height)*tap.a;
+ }
+ float ao=.093*close+.019*shadow;
+ // Subpixel edge smoothing, leaving the broad planes of plaster untouched.
+ vec4 a=vec4(e.a,w.a,n.a,s.a);
+ float avg=dot(vec4(e.r,w.r,n.r,s.r),a)/max(.001,dot(a,vec4(1.)));
+ float edge=smoothstep(.025,.21,max(max(abs(e.r-w.r),abs(n.r-s.r)),abs(avg-c.r)));
+ float luminance=mix(c.r,avg,.34*edge)-ao*c.a*(black?.55:1.);
+ float dust=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))))-.5;
+ luminance+=dust*(black?.009:.017)*c.a;
+ color=vec4((vec3(luminance)+vec3(.004,.002,-.008))*c.a,c.a);
+}
+`);
+   const finishLoc=uniforms(finish,'castSurface density black fibre sheet radius');
    function allocateCast(){
      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,castSurface);
      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,surface.width,surface.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -544,8 +628,12 @@ void main(){
      gl.activeTexture(gl.TEXTURE4);gl.bindTexture(gl.TEXTURE_2D,castSurface);
      gl.useProgram(finish);gl.uniform1i(finishLoc.castSurface,4);
      gl.uniform1f(finishLoc.density,ratio);gl.uniform1i(finishLoc.black,night);
-     const x0=Math.max(0,Math.floor(minX/mw*surface.width)-42);
-     const y0=Math.max(0,Math.floor((1-maxY/mh)*surface.height)-42);
+     gl.uniform1i(finishLoc.fibre,12);
+     gl.uniform2f(finishLoc.sheet,width,height);
+     gl.uniform1f(finishLoc.radius,inkRadius);
+     const box=night?(inkRadius+2*Math.min(122,Math.max(23,inkRadius*.33))+4)*ratio:Infinity;
+     const x0=Math.max(0,Math.floor(minX/mw*surface.width)-42,Math.floor(surface.width-box));
+     const y0=Math.max(0,Math.floor((1-maxY/mh)*surface.height)-42,Math.floor(surface.height-box));
      const x1=Math.min(surface.width,Math.ceil(maxX/mw*surface.width)+42);
      const y1=Math.min(surface.height,Math.ceil((1-minY/mh)*surface.height)+42);
      gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);
@@ -602,7 +690,7 @@ void main(){
      // advancing edge so relief is visible even directly under a fingertip.
      // A large softbox slightly ahead of the hand. Grazing light
      // crosses the cast as the pointer changes direction.
-     const ax=clamp((last.x-lightX)/unit,-.22,.22),ay=clamp((last.y-lightY)/unit,-.22,.22);
+     const ax=night?0:clamp((last.x-lightX)/unit,-.22,.22),ay=night?0:clamp((last.y-lightY)/unit,-.22,.22);
      const source=[lightX+unit*(ax*.24-.223),lightY+unit*(ay*.21-.268),unit*.205+62];
      const focus=[width*.5+(lightX-width*.5)*.58,height*.5+(lightY-height*.5)*.51,Math.max(width,height)*2.6];
      const sculpt=landing&&{...landing,wind:[sandX,sandY],size:[width,height],light:source,view:focus,dark:night};
@@ -692,6 +780,7 @@ void main(){
        const b=Math.ceil(Math.min(maxY/mh,y1/height)*surface.height);
        gl.scissor(x0,surface.height-b,x1-x0,b-t);gl.drawArrays(gl.TRIANGLES,0,3);
      },
+     soak:finishCast,
      end:renderMesh
    };
  }
@@ -749,6 +838,86 @@ void main(){
      },end(){}
    };
  }
+ // Menu and paper share the same shadow map. Between changes of light we
+ // only composite the cached cast, even while the ink is spreading.
+ const button=document.querySelector('#menu');
+ let inkFrame=0,inkRadius=0,inkStart=0,origin=0,destination=0,travel=0;
+ let menuOpen=false,preview=false,dirty=true,aimX=.43,aimY=.17;
+ let lampX=.43,lampY=.17,prior=0;
+ const wakeInk=()=>{if(!inkFrame&&!document.hidden)inkFrame=requestAnimationFrame(flow)};
+ function retarget(){
+   const diag=Math.hypot(width,height);
+   const corner=Math.max(183,Math.min(340,diag*.179));
+   const goal=menuOpen?diag+210:preview&&!reduced.matches?corner:0;
+   if(goal===destination&&inkRadius===goal&&!dirty)return;
+   if(goal&&!stage.classList.contains('inking')){
+     clear();dirty=true;stage.classList.add('inking');
+     lampX=aimX=.43;lampY=aimY=.17;prior=0;
+   }
+   origin=inkRadius;destination=goal;inkStart=performance.now();
+   travel=reduced.matches?0:(goal>corner||origin>corner?725:520)*Math.min(1,.48+Math.abs(goal-origin)/Math.max(1,goal,origin));
+   wakeInk();
+ }
+ function flow(time){
+   inkFrame=0;
+   const dt=travel?clamp((time-inkStart)/travel):1;
+   const u=destination>origin?1-Math.pow(1-dt,2.35):ease(dt);
+   inkRadius=dt===1?destination:origin+(destination-origin)*u;
+   if(!inkRadius&&!destination){
+     stage.classList.remove('inking','substitute');
+     stage.style.removeProperty('--reach');stage.style.visibility='hidden';
+     clear();return;
+   }
+   if(document.hidden)return;
+   if(loaded&&renderer?.soak&&!reduced.matches){
+     stage.classList.remove('substitute');
+     const follow=1-Math.exp(-Math.min(100,Math.max(12,time-prior))/114);
+     prior=time;
+     if(menuOpen&&dt===1&&Math.abs(lampX-aimX)+Math.abs(lampY-aimY)>.004){
+       lampX+=follow*(aimX-lampX);lampY+=follow*(aimY-lampY);dirty=true;wakeInk();
+     }
+     if(dirty){
+       lightX=width*lampX;lightY=height*lampY;
+       mask.fill(255);minX=minY=0;maxX=mw;maxY=mh;
+       renderer.begin(true);
+       renderer.panel({sheet:0,y0:0,span:height,bottom:0});
+       renderer.end();dirty=false;
+     }else renderer.soak();
+   }else{
+     stage.classList.add('substitute');
+     stage.style.setProperty('--reach',inkRadius+'px');
+   }
+   stage.style.visibility='visible';
+   if(dt<1)wakeInk();
+ }
+ function refreshInk(){
+   if(!menuOpen&&!preview&&!inkRadius)return;
+   dirty=true;retarget();
+ }
+ window.menuInk=open=>{
+   menuOpen=open;preview=false;
+   retarget();
+ };
+ button.addEventListener('pointerenter',e=>{
+   if(e.pointerType==='touch'||menuOpen||reduced.matches)return;
+   preview=true;retarget();
+ });
+ button.addEventListener('pointerleave',()=>{
+   if(!preview)return;
+   preview=false;retarget();
+ });
+ addEventListener('pointermove',e=>{
+   if(!menuOpen||reduced.matches||inkRadius!==destination||e.pointerType==='touch')return;
+   aimX=.20+.58*e.clientX/width;aimY=.08+.56*e.clientY/height;
+   wakeInk();
+ },{passive:true});
+ document.addEventListener('visibilitychange',()=>{
+   if(!document.hidden)refreshInk();
+   else if(inkFrame){cancelAnimationFrame(inkFrame);inkFrame=0}
+ });
+ reduced.addEventListener('change',refreshInk);
+ window.plasterReady.then(()=>{if(menuOpen||preview)refreshInk()});
+
  function fallback(){
    loaded=true;const replacement=document.createElement('canvas');surface.replaceWith(replacement);
    surface=replacement;renderer=cpu();stage.dataset.render='canvas';resize();
@@ -768,7 +937,7 @@ void main(){
  new ResizeObserver(scheduleLayout).observe(page);
  // On mechanical wheels, render only after this frame's scroll integrator.
  window.syncReliefFrame=()=>{if(raf){cancelAnimationFrame(raf);raf=requestAnimationFrame(draw)}};
- window.reliefPageChanged=()=>{clear();scheduleLayout()};
+ window.reliefPageChanged=()=>{if(!stage.classList.contains('inking'))clear();scheduleLayout()};
  let resizeTimer;
  addEventListener('resize',()=>{
    clearTimeout(resizeTimer);
@@ -805,6 +974,6 @@ void main(){
    record(g.x,g.y,2);
  },{passive:true});
  for(const ev of ['pointercancel','blur','pagehide'])addEventListener(ev,clearPress);
- document.addEventListener('visibilitychange',clear);
- reduced.addEventListener('change',clear);
+ document.addEventListener('visibilitychange',()=>{if(!menuOpen)clear()});
+ reduced.addEventListener('change',()=>{if(!menuOpen)clear()});
 })();

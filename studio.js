@@ -32,7 +32,10 @@ function choose(i){
  index=i;document.querySelectorAll('[data-index]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.index)===index));
  $('h1').textContent=sculptures[i][0];reset()
 }
-document.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>choose(+b.dataset.index));
+document.querySelectorAll('[data-index]').forEach(b=>b.onclick=()=>{
+  choose(+b.dataset.index);
+  if(/^https?:$/.test(location.protocol))history.replaceState(null,'','#'+sculptures[index][0].toLowerCase());
+});
 $('#reset').onclick=reset;
 $('#lamp').onclick=()=>{lighting=!lighting;$('#lamp').setAttribute('aria-pressed',lighting);$('#help').textContent=lighting?'Drag to move the light　 /　 Scroll or pinch to zoom':'Drag to rotate　 /　 Scroll or pinch to zoom'};
 canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);points.set(e.pointerId,[e.clientX,e.clientY])};
@@ -55,5 +58,11 @@ addEventListener('keydown',e=>{
  else if(e.key==='+'||e.key==='=')zoom=clamp(zoom*1.1);else if(e.key==='-')zoom=clamp(zoom/1.1);else if(e.key==='0')reset();else return;
  e.preventDefault();update()
 });
-addEventListener('resize',resize);resize();reset()
+addEventListener('resize',resize);resize();
+function selectFromURL(){
+ const id=['#scorpion','#raven','#desert'].indexOf(location.hash.toLowerCase());
+ choose(Math.max(0,id))
+}
+addEventListener('hashchange',selectFromURL);
+selectFromURL()
 })();

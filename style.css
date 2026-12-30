@@ -77,9 +77,6 @@ main:focus{outline:none}
 .choices:has(a:hover) a:not(:hover){opacity:.38}
 .choices a:hover{transform:translateX(6px);font-style:italic}
 .choices a:last-child:hover{font-style:normal}
-.open main{visibility:hidden}
-body.open{background:#161616}
-body.open .grain{filter:invert(1);mix-blend-mode:screen;opacity:.045}
 /* Portfolio */
 .statement{min-height:83svh;display:flex;align-items:center;padding:12vh 9.5vw}
 .statement h2,.chapter header p{font:400 clamp(42px,5.1vw,116px)/1.07 var(--serif);letter-spacing:-.035em;max-width:16em;text-wrap:balance}
@@ -295,15 +292,20 @@ body:not(.framed):not(.open) .mark img{filter:none}
 #relief,.grain{position:fixed;inset:0;pointer-events:none;z-index:-2}
 .grain{opacity:.039;z-index:-1}
 #relief canvas{width:100%;height:100%;display:block}
-#navigation{background:radial-gradient(ellipse at center,rgba(7,7,6,.58),transparent 76%)}
-.open #navigation{animation:enter .35s}
-.open #navigation a{animation:rise .57s cubic-bezier(.18,.72,.14,1) backwards;animation-delay:calc(var(--order,0)*36ms)}
-.open :is(.mark,#all,#sound,#menu){mix-blend-mode:normal;color:var(--paper)}
+#relief.inking{z-index:7}
+#relief.substitute{background:#101011;clip-path:circle(var(--reach,0px) at 100% 0)}
+#relief.substitute canvas{display:none}
+#navigation{background:radial-gradient(ellipse at center,rgba(4,4,6,.56),transparent 70%);animation:none}
+.open #navigation{animation:enter .43s .17s both}
+.open #navigation a{animation:rise .64s cubic-bezier(.18,.72,.14,1) backwards;animation-delay:calc(.19s + var(--order,0)*43ms)}
+body:has(#relief.inking) :is(.mark,#menu,#all,#sound,#back){mix-blend-mode:difference;color:white}
+body:has(#relief.inking) .mark img{filter:invert(1)}
+#menu:hover{opacity:1}
 #menu i{height:8px;display:grid;align-content:space-between;border:none}
 #menu i:before,#menu i:after{content:'';display:block;background:currentColor;height:1px;transition:transform .52s cubic-bezier(.19,1,.22,1)}
 #menu[aria-expanded=true] i{height:8px}
-#menu[aria-expanded=true] i:before{transform:translateY(3.5px) rotate(45deg)}
-#menu[aria-expanded=true] i:after{transform:translateY(-3.5px) rotate(-45deg)}
+#menu[aria-expanded=true] i:before{transform:translateY(3.5px) scaleX(.72)}
+#menu[aria-expanded=true] i:after{transform:translateY(-3.5px) scaleX(0)}
 @keyframes rise{from{opacity:0;transform:translate3d(0,.6em,0)}to{opacity:1;transform:none}}
 @media(min-width:801px){
  .hero h1{font-size:min(9.6vw,21vh);word-spacing:.05em;letter-spacing:-.035em}
@@ -588,7 +590,7 @@ body.framed #reading{opacity:.75}
  }
 }
 @media(prefers-reduced-motion:reduce){
- #reading,#relief{display:none}
+ #reading,#relief:not(.inking){display:none}
  .montage,.identity,.cover img{transform:none!important;opacity:1!important}
 }
 
