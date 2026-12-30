@@ -2,6 +2,18 @@ function createCarvings(gl){
  const projection=`
  uniform vec2 size;
  uniform float rangeZ;
+ // Bend only the raised portion of the cast. The same mapping is used
+ // by the mould, the light camera and the viewing camera.
+ const vec2 lean=vec2(.415,.56);
+ float curl(float z,out float slope){
+   float scale=studio?1.:S.z/.978;
+   float base=(studio?22.:48.)*scale,w=22.*scale;
+   float a=z-base+6.*scale, b=z-base-31.*scale;
+   float u=clamp(a/w,0.,1.),v=clamp(b/(23.*scale),0.,1.);
+   slope=u-v;
+   if(studio&&D.w>.5)return 0.;
+   return .5*(w*u*u-23.*scale*v*v)+max(0.,a-w)-max(0.,b-23.*scale);
+ }
  vec4 projectPoint(vec3 p,vec3 eye){
    float t=p.z/eye.z;
    vec2 q=(p.xy-size*.5)-t*(eye.xy-size*.5);
@@ -67,7 +79,8 @@ uniform highp sampler2D scorpion,raven,desert,drift;
      local.z=z;
      vec2 shift=sign(pos.xy)*step(halfSpan-.01,abs(pos.xy));
      float pad=rim<.5?0.:(rim<1.5?.72:(rim<3.5?1.18:(rim<4.5?.68:0.)));
-     world=center+orientation*vec3(pos.xy+pad*shift,z)*pitch;
+     float dz;
+     world=center+orientation*vec3(pos.xy+pad*shift+lean*curl(z,dz),z)*pitch;
      coverage=1.;
    }else{
      vec2 xy=origin+pos.xy*pitch;
@@ -89,7 +102,8 @@ uniform highp sampler2D scorpion,raven,desert,drift;
      grad*=.74+1.56*a*(1.-a);
      float z=a>.001?elevation(xy):0.;
      local=vec3(xy,z);
-     world=vec3(xy,z*coverage);
+     float dz;
+     world=vec3(xy+lean*curl(z*coverage,dz),z*coverage);
    }
    gl_Position=projectPoint(world,eye);
  }
@@ -151,21 +165,31 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    grad=clamp(grad/(abs(det)<1.e-10?1.e-10:det),-2.5,2.5);
    if(uv.x<0.||uv.y<0.||uv.x>1.||uv.y>1.)return 0.;
    uv.z-=(.41+1.12*(1.-clamp(dot(n,L),0.,1.)))/(rangeZ*2.);
-   // A second depth comparison separates a remote caster from a
-   // near-contact shadow without a second shadow map.
-   float gap=studio?0.:1.-texture(shadowMap,uv-vec3(0.,0.,7./(2.*rangeZ)));
-   float radius=studio?3.55:mix(1.76,7.25,.22+.78*gap);
-   vec2 px=radius/vec2(textureSize(shadowMap,0));
-   const vec2 disc[12]=vec2[12](vec2(.09,.12),vec2(-.29,.18),vec2(.14,-.36),
-     vec2(.41,.31),vec2(-.56,-.12),vec2(.57,-.32),vec2(-.31,.61),vec2(-.09,-.69),
-     vec2(.29,.8),vec2(-.79,.42),vec2(.91,.12),vec2(-.68,-.65));
+   // Probe the blocker at a coarser scale before filtering the penumbra.
+   vec2 pixel=1./vec2(textureSize(shadowMap,0));
+   vec2 probe=vec2(7.,3.)*pixel*(studio?1.8:1.);
+   float gap=0.;
+   for(int j=0;j<4;j++){
+     vec2 d=probe*vec2((j&1)==0?-1.:1.,(j&2)==0?-1.:1.);
+     if(j>=2)d=d.yx;
+     gap+=.25*(1.-texture(shadowMap,uv+vec3(d,dot(grad,d)-12./(2.*rangeZ))));
+   }
+   float radius=mix(studio?6.:2.5,studio?36.:17.,smoothstep(0.,.68,gap));
+   vec2 px=radius*pixel;
+   // Rotate a low-discrepancy disk per fragment. Avoid a stamped ring of
+   // duplicate silhouettes along the outer edge of the high feathers.
+   float theta=6.283185*fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+   vec2 axis=vec2(cos(theta),sin(theta));
    float sum=0.,weight=0.;
-   for(int i=0;i<12;i++){
-     vec2 delta=px*disc[i];
-     float w=1.-.69*dot(disc[i],disc[i]);weight+=w;
+   for(int i=0;i<18;i++){
+     float r=(float(i)+.5)/18.;
+     vec2 delta=px*axis*sqrt(r);
+     axis=mat2(-.737369,.67549,-.67549,-.737369)*axis;
+     float w=1.-.83*r;weight+=w;
      sum+=w*texture(shadowMap,uv+vec3(delta,dot(grad,delta)));
    }
-   return (1.-sum/weight)*(1.-gap*.103);
+   vec2 rim=min(uv.xy,1.-uv.xy);
+   return (1.-sum/weight)*(1.-gap*.22)*smoothstep(0.,.05,min(rim.x,rim.y));
  }
  float grain(vec3 p){
    vec3 h=fract(p*.1031);h+=dot(h,h.yzx+33.33);return fract((h.x+h.y)*h.z);
@@ -182,7 +206,11 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    vec3 surface=reliefAt(local.xy);
    vec2 slope=surface.yz*pow(max(coverage,0.),.82);
    slope+=grad*surface.x*.68;
-   vec3 N=normalize(orientation*vec3(-slope,1.));
+   // Transform normals with the inverse transpose of the curl.
+   float dz;
+   curl(local.z*coverage,dz);
+   if(studio&&D.w>.5)dz=0.;
+   vec3 N=normalize(orientation*vec3(-slope,1.+dz*dot(slope,lean)));
    if(studio&&side>.001)N=normalize(-cross(dFdx(world),dFdy(world)));
    vec2 concavity=vec2(dFdx(slope.x),-dFdy(slope.y));
    float ambient=1.-clamp(dot(concavity,vec2(.5)),0.,.24);
@@ -249,7 +277,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    // Unlit sheet and emerging object meet at a gradual, soft edge.
    if(!studio&&!dark)v=mix(.963,v,smoothstep(.045,.46,coverage));
    if(!studio&&opacity<.003)discard;
-   color=studio?vec4(v+.004,v+.002,v-.008,1.):vec4(v,world.z/96.,0.,opacity);
+   color=studio?vec4(v+.004,v+.002,v-.008,1.):vec4(v,world.z/(148.*S.z/.978),0.,opacity);
  }`;
  function program(fragment){
    const p=gl.createProgram();
@@ -383,7 +411,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
  }
  const identity=[1,0,0,0,1,0,0,0,1];
  function draw(shadow,config){
-   const {size,light,view,rangeZ=120,dark=false,studio=false,items,band=[0,1,0]}=config;
+   const {size,light,view,rangeZ=360,dark=false,studio=false,items,band=[0,1,0]}=config;
    const {p,u}=shadow?depth:shade;
    gl.useProgram(p);
    for(let i=0;i<4;i++)upload(i);
