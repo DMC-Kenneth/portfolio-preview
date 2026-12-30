@@ -123,7 +123,62 @@
  }
  const lettering=surface(false),artwork=surface(true);
  let raf=0,last=0,x=0,y=0,held=false,down=null,scrolled=0,tx=0,ty=0;
- function reset(){
+ // Native touch scrolling can cancel a PointerEvent before the finger
+ // is lifted. Track passive touch events independently of the mouse and
+ // apply individual transforms so scroll-timeline transforms still run.
+ let contact=null,touchFrame=0,tip=null;
+ function release(){
+   cancelAnimationFrame(touchFrame);touchFrame=0;tip=null;
+   if(!contact)return;
+   const {node,origin}=contact;
+   for(const prop of ['scale','translate','rotate'])node.style.removeProperty(prop);
+   node.style.transformOrigin=origin;
+   node.classList.remove('touch-flow');contact=null;
+ }
+ function bend(now){
+   touchFrame=0;
+   if(quiet.matches||document.hidden)return release();
+   if(tip){
+     const {x,y,t}=tip;tip=null;
+     const hit=document.elementFromPoint(x,y);
+     const el=hit&&!hit.closest('dialog,input,textarea,.line,#menu')&&hit.closest(targets);
+     if(el){
+       const photo=el.matches(media);
+       if(contact?.node!==el){
+         release();
+         const rect=el.getBoundingClientRect();
+         contact={node:el,origin:el.style.transformOrigin,x,y,t,photo,dx:0,dy:0,gain:0};
+         el.style.transformOrigin=(x-rect.left)+'px '+(y-rect.top)+'px';
+         el.classList.add('touch-flow');
+       }
+       const c=contact;
+       c.dx=.55*c.dx+.45*(x-c.x);c.dy=.55*c.dy+.45*(y-c.y);
+       c.t=t;c.x=x;c.y=y;
+     }
+   }
+   if(!contact)return;
+   const c=contact,age=Math.max(0,now-c.t),dt=Math.min(70,now-(c.last||now-16));
+   if(age>865||!c.node.isConnected)return release();
+   c.last=now;
+   c.gain+=(Math.exp(-Math.max(0,age-82)/149)-c.gain)*(1-Math.exp(-dt/62));
+   const amount=c.gain*(c.photo?1:.72);
+   const dx=Math.tanh(c.dx/11),dy=Math.tanh(c.dy/11);
+   c.node.style.scale=(1+.041*amount)+' '+(1+amount*(.057+.035*Math.abs(dy)));
+   c.node.style.translate=(dx*amount*8)+'px '+((dy*9-2)*amount)+'px';
+   c.node.style.rotate=(amount*(dx*.86-dy*.5))+'deg';
+   touchFrame=requestAnimationFrame(bend);
+ }
+ function touch(e){
+   if(quiet.matches||e.touches.length!==1||document.body.classList.contains('modal'))return release();
+   const t=e.touches[0];
+   tip={x:t.clientX,y:t.clientY,t:performance.now()};
+   if(!touchFrame)touchFrame=requestAnimationFrame(bend);
+ }
+ for(const event of ['touchstart','touchmove'])document.addEventListener(event,touch,{passive:true});
+ document.addEventListener('touchcancel',release,{passive:true});
+ function reset(e){
+   if(e?.pointerType==='touch')return;
+   release();
    lettering.clear();artwork.clear();
    cancelAnimationFrame(raf);raf=last=0;held=false;down=null;
    cancelAnimationFrame(scrolled);scrolled=0;
@@ -154,6 +209,7 @@
    cursor.classList.add('visible');document.body.classList.add('has-pen');
  }
  function track(e){
+   if(e.pointerType==='touch')return;
    if(e.pointerType!=='mouse'||!fine.matches||quiet.matches||e.buttons>1)return reset();
    const hit=e.target instanceof Element?e.target:document.elementFromPoint(e.clientX,e.clientY);
    if(!hit||hit.closest('dialog,input,textarea,select,[contenteditable=true]'))return reset();
@@ -189,7 +245,7 @@
    lettering.scroll();artwork.scroll();
    if(!scrolled)scrolled=requestAnimationFrame(()=>{scrolled=0;indicate(document.elementFromPoint(x,y))});
  },{passive:true});
- document.addEventListener('pointerout',e=>{if(!e.relatedTarget)reset()});
+ document.addEventListener('pointerout',e=>{if(!e.relatedTarget&&e.pointerType!=='touch')reset()});
  for(const event of ['pointercancel','keydown','resize','blur','hashchange','pagehide'])window.addEventListener(event,reset,{passive:true});
  document.addEventListener('visibilitychange',reset);
  fine.addEventListener('change',reset);quiet.addEventListener('change',reset);

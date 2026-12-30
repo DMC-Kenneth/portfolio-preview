@@ -140,6 +140,13 @@ function createMenuVeil(button,nav,reduced,changePaper){
      cancelAnimationFrame(frame);frame=last=0;progress=open?1:0;amount=0;display();
    }else request();
  }
+ button.addEventListener('pointerdown',e=>{
+   if(e.pointerType==='mouse'||open||reduced.matches)return;
+   amount=Math.max(amount,.126);hover=true;request();
+ },{passive:true});
+ for(const type of ['pointercancel','pointerup'])button.addEventListener(type,e=>{
+   if(e.pointerType!=='mouse')leave();
+ },{passive:true});
  button.addEventListener('pointerenter',e=>{
    if(e.pointerType!=='mouse'||open||reduced.matches)return;
    hover=true;request();

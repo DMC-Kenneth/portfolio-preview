@@ -17,6 +17,8 @@
  window.plasterReady=Promise.all([images[0].decode().catch(()=>{}),ground]);
  const clamp=(n,a=0,b=1)=>Math.min(b,Math.max(a,n));
  function ease(t){t=clamp(t);return t*t*(3-2*t)}
+ const charcoal=document.documentElement.dataset.theme==='black';
+ const coarse=matchMedia('(pointer:coarse)');
  const ttl=3220;
  let pressed=false,lightVelocityX=0,lightVelocityY=0;
  let lightX=0,lightY=0,frameTime=0;
@@ -66,15 +68,15 @@
    raf=0;cleared=true;
    stage.style.visibility='hidden';
  }
- function resize(){
-   clear();
+ function resize(preserve=false){
+   if(!preserve)clear();
    width=innerWidth;height=innerHeight;
    ratio=Math.min(1.65,devicePixelRatio,Math.sqrt(2350000/(width*height)));
    surface.width=Math.round(width*ratio);surface.height=Math.round(height*ratio);
    const cell=Math.max(3.5,width/430);
    mw=Math.ceil(width/cell);mh=Math.ceil(height/cell);
    mask=new Uint8Array(mw*mh);
-   const radius=clamp(Math.min(height,width)*.292,126,336);
+   const radius=clamp(Math.min(height,width)*(coarse.matches?.41:.292),140,336);
    stamp=Math.ceil(radius/cell);
    const side=stamp*2+1;
    kernel=new Uint8Array(side*side);
@@ -86,6 +88,7 @@
      console.warn('Unable to start WebGL mesh',error);fallback();return
    }
    scheduleLayout();
+   if(preserve&&samples.length&&!raf)raf=requestAnimationFrame(draw);
    restMenu();
  }
  function restMenu(){
@@ -94,12 +97,12 @@
    lightX=x;lightY=y;last={x,y,t:performance.now()-300,offset:scrollY};
    if(!raf)raf=requestAnimationFrame(draw);
  }
- function record(x,y){
+ function record(x,y,weight=1){
    if(reduced.matches||document.hidden||document.body.classList.contains('modal'))return;
    const t=performance.now(),offset=scrollY;
    const gap=last?Math.hypot(x-last.x,y-last.y):Infinity;
    if(!last){lightX=x;lightY=y}
-   if(gap===0||gap<2&&last&&t-last.t<52)return;
+   if(gap<2&&last&&t-last.t<52)return;
    const start=last&&t-last.t<115&&gap<width*.83&&Math.abs(offset-last.offset)<height*.23?last:null;
    const length=start?Math.hypot(x-start.x,y+offset-start.y-start.offset):0;
    const steps=start?clamp(Math.ceil(length/12),1,66):1;
@@ -109,7 +112,7 @@
      const px=from.x+f*(x-from.x),py=from.y+from.offset+f*(y+offset-from.y-from.offset);
      const prev=samples.at(-1);
      if(!prev||Math.abs(px-prev.x)+Math.abs(py-prev.y)>5||t-prev.t>40)
-       samples.push({x:px,y:py,pressure:pressed?1:0,t:from.t+f*(t-from.t)});
+       samples.push({x:px,y:py,pressure:pressed?1:0,weight,t:from.t+f*(t-from.t)});
    }
    last={x,y,t,offset};
    // Decimate the old part of fast, high-frequency strokes without cutting
@@ -126,8 +129,8 @@
    for(const p of samples){
      const age=now-p.t;
      // The centre lifts before the skirt. The skirt subsides first.
-     const gain=ease(age/274)*(1-ease((age-590-p.pressure*205)/(ttl-590-p.pressure*205)));
-     const edge=ease((age-33)/397)*(1-ease((age-554-p.pressure*232)/(ttl-753-p.pressure*232)));
+     const gain=ease(age/(coarse.matches?169:247))*(1-ease((age-590-p.pressure*205)/(ttl-590-p.pressure*205)));
+     const edge=ease((age-26)/(coarse.matches?286:384))*(1-ease((age-554-p.pressure*232)/(ttl-753-p.pressure*232)));
      if(gain<.002)continue;
      const cx=Math.round(mw*p.x/width);
      const fy=mh*(p.y-offset)/height,cy=Math.floor(fy),frac=fy-cy;
@@ -143,7 +146,7 @@
        let k=v*mw+left;
        for(let u=left;u<right;u++,s++,k++){
          const k0=(row<stride?kernel[s]*(1-frac):0)+(row>0?kernel[s-stride]*frac:0);
-         const alpha=k0*(edge+(gain-edge)*(k0/255))*(1+p.pressure*.19*(1-k0/255));
+         const alpha=p.weight*k0*(edge+(gain-edge)*(k0/255))*(1+p.pressure*.19*(1-k0/255));
          if(mask[k]<alpha)mask[k]=alpha;
        }
      }
@@ -190,7 +193,7 @@
        // the name. Sliding a crop horizontally with y would shear the shell.
        if(hero&&panelRatio<.92){
          const heroHeight=span-below;
-         const birdEnd=y0+heroHeight*.53,tailStart=y0+heroHeight*.34;
+         const birdEnd=y0+heroHeight*.465,tailStart=y0+heroHeight*.302;
          const panelCrop=(start,end,x,y,h,top,bottom)=>{
            if(end<minY*height/mh||start>maxY*height/mh)return;
            const span=end-start,w=width*h/(imgRatio*span);
@@ -199,8 +202,9 @@
              top:top/span,bottom:bottom/span});
          };
          const overlap=birdEnd-tailStart;
-         panelCrop(y0,birdEnd,.658,0,.568,0,overlap);
-         panelCrop(tailStart,y1,.243,.21,.79,overlap,2*below);
+         // Leave room for the beak and the curved tail on tall screens.
+         panelCrop(y0,birdEnd,.702,0,.664,0,overlap);
+         panelCrop(tailStart,y1,.255,.126,.874,overlap,2*below);
          continue;
        }
        const sx=Math.min(1,panelRatio/imgRatio),sy=Math.min(1,imgRatio/panelRatio);
@@ -258,8 +262,8 @@ float shell(vec2 p,vec2 centre,vec2 radii,vec2 axis){
 float form(vec2 p){
  if(p.x<348.){
    vec2 a=vec2(.854,.52);
-   float body=14.*shell(p,vec2(144.,246.),vec2(85.,38.),a);
-   body+=9.*shell(p,vec2(197.,277.),vec2(40.,26.),a);
+   float body=16.2*shell(p,vec2(144.,246.),vec2(85.,38.),a);
+   body+=10.4*shell(p,vec2(197.,277.),vec2(40.,26.),a);
    body+=8.*shell(p,vec2(206.,329.),vec2(36.,21.),vec2(.807,.59));
    body+=7.*shell(p,vec2(303.,282.),vec2(33.,14.),vec2(.74,.67));
    body+=6.*shell(p,vec2(63.,180.),vec2(36.,14.),vec2(.51,.86));
@@ -275,9 +279,9 @@ float form(vec2 p){
    }
    return body;
  }
- float head=9.*shell(p,vec2(398.,84.),vec2(38.,25.),vec2(.985,.17));
+ float head=12.*shell(p,vec2(398.,84.),vec2(38.,25.),vec2(.985,.17));
  float chest=11.*shell(p,vec2(452.,109.),vec2(75.,36.),vec2(.93,.367));
- float wing=10.*shell(p,vec2(460.,138.),vec2(110.,34.),vec2(.86,-.51));
+ float wing=12.*shell(p,vec2(460.,138.),vec2(110.,34.),vec2(.86,-.51));
  float back=8.*shell(p,vec2(527.,89.),vec2(65.,28.),vec2(.835,-.55));
  float tail=5.*shell(p,vec2(576.,150.),vec2(61.,25.),vec2(.913,.407));
  return head+chest+wing+back+tail+7.*shell(p,vec2(565.,64.),vec2(100.,27.),vec2(.84,-.543));
@@ -314,9 +318,15 @@ void main(){
  // corners depend only on the modelled dunes, never the old terrain.
  if(!atlas){
    vec3 sand=textureLod(physical,uv,0.).rgb;
-   float shellWeight=smoothstep(.02,.985,sand.r);
+   // A round bevel at the foot of the casting. Preserve the soft
+   // transition to sand outside it, even at grazing incidence.
+   float shellWeight=smoothstep(.018,.955,sand.r);
+   float bevel=smoothstep(.15,.82,sand.r);
+   float crown=1.-(1.-bevel)*(1.-bevel);
    float dunes=(sand.g*255./6.25-10.);
-   h=dunes*(1.-.24*shellWeight)*.73+(h+1.5)*shellWeight;
+   h=dunes*(1.-.36*shellWeight)*.65+h*shellWeight+4.15*crown;
+   // Leave headroom in the packed height for the crest of each wing.
+   h-=max(h-23.,0.)*.42;
    float sandTone=.874+.36*(sand.b-.502);
    raw=mix(sandTone,raw,shellWeight);
    base=mix(sandTone,base,shellWeight);
@@ -363,7 +373,7 @@ void main(){
  vec2 pos=clamp(uv,tile.xy+inset,tile.xy+tile.zw-inset);
  float home=step(.9,tile.z);
  float crest=smoothstep(.08,.82,fade);
- float lod=.68+.38*home+.62*(1.-crest);
+ float lod=.68+.36*home+.69*(1.-crest);
  // Sample around the same centre at every pressure. This rounds the tops
  // of the feathers and armour without dragging their edges down the page.
  vec2 dx=vec2(1.08,.51)*px*(.72+.68*home);
@@ -379,6 +389,13 @@ void main(){
  float ridge=formHeight-mass;
  float separation=smoothstep(.05,1.6,abs(ridge));
  float slope=mass+ridge*(.38+crest*(.38+.31*separation));
+ if(home>.5){
+   // Accentuate the middle scale of the silhouette without sharpening
+   // the high-frequency texture of individual barbs or shell pores.
+   vec4 broad=textureLod(stone,pos,lod+3.55);
+   float shoulder=mass-(broad.r*255.+broad.b-120.)*.25;
+   slope+=crest*(1.32*tanh(shoulder*.22)-.055*ridge);
+ }
  float rise=mix(fade,ramp(fade),.32);
  float z=slope*depthScale*rise;
  float ink=mix(fade,crest,.53)*(tile.z<.9?.84:1.);
@@ -474,17 +491,27 @@ void main(){
  // samples cancel a flat slope, even on the long diagonal dunes.
  vec4 foot=vec4(elevation(uv+dx*13.),elevation(uv-dx*13.),elevation(uv+dy*13.),elevation(uv-dy*13.));
  cavity+=clamp((dot(foot,vec4(.25))-z)*.008,0.,.061);
- float diffuse=max(-.08,dot(normal,L))-L.z;
+ // Wrap the key slightly around the shoulder. A cool reflected
+ // edge on the opposite side separates the underside from its shadow.
+ float diffuse=max(-.055,dot(normal,L))-L.z;
+ vec3 rim=normalize(vec3(-L.xy,.47));
+ float edge=max(0.,dot(normal,rim)-rim.z);
  float sheen=pow(max(0.,dot(normal,H)),18.)-pow(max(0.,H.z),18.);
  vec3 bounce=normalize(vec3(.46,-.67,.83));
  float fill=dot(normal,bounce)-bounce.z;
  // Matte gypsum, lit relative to the same flat unmarked wall.
- float lit=diffuse*.351+fill*.062+sheen*.021-shade*.133-cavity*.78;
+ float lit=diffuse*.395+fill*.055+sheen*.029+edge*.092
+          -shade*(.132+.055*normal.z)-cavity*.87;
  // Ease into the exact CSS paper colour instead of painting an opaque
  // disc. A soft shoulder keeps the illuminated side chalky, even at grazing angles.
  float tone=textureTone+lit-.016*(1.-normal.z);
- float ivory=.94117647-.478*(1.-exp(min(0.,tone)*2.14))+.055*(1.-exp(-max(tone,0.)*11.5));
- float value=dark?clamp(.071+.50*tone,.017,.247):clamp(ivory,.465,.997);
+ float ivory=.94117647-.54*(1.-exp(min(0.,tone)*2.27))+.058*(1.-exp(-max(tone,0.)*13.));
+ // Charcoal has its own exposure curve. Highlights remain on the
+ // lamp-facing edge of the same geometry in both editions.
+ float bounceLight=.071*smoothstep(.65,19.,z);
+ float chalk=.07843+.41*(1.-exp(-max(0.,tone+edge*.14+bounceLight)*3.72))
+                    -.066*(1.-exp(min(0.,tone)*5.6));
+ float value=dark?chalk:clamp(ivory,.398,.999);
  vec3 surface=vec3(value)+(dark?vec3(0.):vec3(1.,0.,-3.)/255.);
  color=vec4(surface*amount,amount);
 }
@@ -652,8 +679,8 @@ void main(){
      // The lamp travels along a shallow arc as it follows the stroke.
      // Damping applies to altitude as well as the point of incidence.
      const velocity=Math.hypot(lightVelocityX,lightVelocityY);
-     const source=[lightX*.84+width*.08-unit*.198,lightY*.84+height*.08-unit*.272,
-       unit*(.318+.028*Math.tanh(velocity*.70))+42];
+     const source=[lightX*.935+width*.0325-unit*.219,lightY*.935+height*.0325-unit*.289,
+       unit*(.286+.053*Math.tanh(velocity*.68))+32];
      const focus=[width*.5+(lightX-width*.5)*.33,height*.5+(lightY-height*.5)*.30,Math.max(width,height)*2.6];
      gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
      gl.enable(gl.DEPTH_TEST);gl.depthMask(true);gl.depthFunc(gl.LESS);
@@ -671,7 +698,7 @@ void main(){
      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
      scene(paper,camera,focus);
      gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,depth);
-     gl.uniform1i(camera.shadowMap,3);gl.uniform1i(camera.dark,night);
+     gl.uniform1i(camera.shadowMap,3);gl.uniform1i(camera.dark,night!==charcoal);
      gl.uniform3fv(camera.light,source);
      gl.drawElementsInstanced(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0,count);
      gl.bindVertexArray(null);gl.disable(gl.DEPTH_TEST);
@@ -710,7 +737,7 @@ void main(){
        gl.uniform4fv(loc.tile,tile);gl.uniform4fv(loc.fit,uv);
        gl.uniform4f(loc.region,y0/height,span/height,top,bottom);
        const worldScale=span/(uv[3]*images[sheet].naturalHeight*tile[3]);
-       gl.uniform1f(loc.depthScale,clamp(worldScale,.47,1.54)*(night?1.04:sheet?1.19:1.72));
+       gl.uniform1f(loc.depthScale,clamp(worldScale,.47,1.54)*(night?.91:sheet?1.19:1.91));
        const x0=Math.floor(minX/mw*surface.width),x1=Math.ceil(maxX/mw*surface.width);
        const t=Math.floor(Math.max(minY/mh,y0/height)*surface.height);
        const b=Math.ceil(Math.min(maxY/mh,y1/height)*surface.height);
@@ -723,6 +750,23 @@ void main(){
  function cpu(){
    const ctx=surface.getContext('2d'),alpha=document.createElement('canvas');
    let backdrop;
+   // On browsers without Canvas filters, bake the low-key palette once.
+   // Keep only the last sheet to limit memory on small devices.
+   let negative,original;
+   function lowKey(image){
+     if(original===image)return negative;
+     const tile=negative||(negative=document.createElement('canvas'));
+     tile.width=image.naturalWidth||image.width;tile.height=image.naturalHeight||image.height;
+     const g=tile.getContext('2d',{willReadFrequently:true});
+     g.drawImage(image,0,0);
+     const frame=g.getImageData(0,0,tile.width,tile.height),data=frame.data;
+     for(let j=0;j<data.length;j+=4){
+       const tone=data[j+1]-(image===backdrop?230:223);
+       data[j]=data[j+1]=data[j+2]=Math.max(3,20+tone*(tone>0?2.25:.26));
+     }
+     g.putImageData(frame,0,0);original=image;
+     return tile;
+   }
    function makeBackdrop(image){
      // Render the same height-mask and sand slopes for Canvas-only devices.
      const panel=document.createElement('canvas');
@@ -732,7 +776,7 @@ void main(){
      g.drawImage(image,0,0);const result=g.getImageData(0,0,w,h);
      for(let k=0;k<map.length;k+=4){
        const f=map[k]/255;
-       const shade=(result.data[k+1]-223)*.99*f+(map[k+2]-128)*.32*(1-f);
+       const shade=(result.data[k+1]-223)*1.19*f+(map[k+2]-128)*.32*(1-f);
        result.data[k]=result.data[k+1]=result.data[k+2]=230+shade;
      }
      g.putImageData(result,0,0);
@@ -747,7 +791,7 @@ void main(){
        lc.setTransform(surface.width/width,0,0,surface.height/height,0,0);
      },
      begin(night){
-       dark=night;
+       dark=night!==charcoal;
        ctx.clearRect(0,0,surface.width,surface.height);
        ctx.globalCompositeOperation='lighter';
      },
@@ -758,9 +802,9 @@ void main(){
        const tw=tile[2]*w,th=tile[3]*h;
        lc.globalCompositeOperation='source-over';
        lc.clearRect(0,0,width,height);
-       lc.filter=(dark?'grayscale(1) brightness(.18)':'grayscale(1) brightness(1.044)')+
+       lc.filter=(dark?'grayscale(1)':'grayscale(1) brightness(1.044)')+
          (image===backdrop?' blur(1.05px)':'');
-       lc.drawImage(image,x+tw*uv[0],y+th*uv[1],tw*uv[2],th*uv[3],left*width,y0,width*fraction,span);
+       lc.drawImage(dark?lowKey(image):image,x+tw*uv[0],y+th*uv[1],tw*uv[2],th*uv[3],left*width,y0,width*fraction,span);
        lc.filter='none';
        const glow=lc.createRadialGradient(lightX,lightY,0,lightX,lightY,height*.44);
        glow.addColorStop(0,'rgba(255,255,255,.29)');glow.addColorStop(1,'rgba(255,255,255,0)');
@@ -798,27 +842,82 @@ void main(){
  }catch(error){console.warn('Using canvas relief',error);fallback()}
  resize();
  new ResizeObserver(scheduleLayout).observe(page);
- window.reliefPageChanged=()=>{clear();scheduleLayout();restMenu()};
+ // A dry brush passes through the same mesh as a real gesture.
+ // Follow the wing or the curl of the tail, with new pressure and arc
+ // on each pass. The brush never creates a cursor or activates links.
+ let idleTimer=0,strokeFrame=0,bird=Math.random()<.5;
+ function pauseBrush(){
+   clearTimeout(idleTimer);
+   if(strokeFrame){
+     cancelAnimationFrame(strokeFrame);strokeFrame=0;
+     if(last)last.t=-Infinity; // never join the next real input to this path
+   }
+ }
+ function planBrush(delay){
+   pauseBrush();
+   if(document.hidden||reduced.matches)return;
+   idleTimer=setTimeout(sweep,delay);
+ }
+ function trace(x,y){
+   planBrush(6800+Math.random()*3100);
+   record(x,y);
+ }
+ function sweep(){
+   if(document.hidden||reduced.matches)return;
+   if(document.body.matches('.open,.menu-lock'))return;
+   if(document.body.matches('.modal')||document.getElementById('load')||pressed){
+     planBrush(1200);return;
+   }
+   const hero=page.querySelector('.hero'),first=hero&&scrollY<height*.14;
+   const tall=first&&width/(hero.offsetHeight+(panels[0]?.outset||0))<.92;
+   const rand=(a,b)=>a+(b-a)*Math.random();
+   bird=!bird;
+   let path;
+   if(!first){
+     const target=panels.find(p=>p.a<=scrollY+height*.5&&p.b>scrollY+height*.5);
+     const mid=target?.side?(.5+.28*target.side):rand(.28,.72);
+     path=[[mid-.16,.64],[mid-.06,.42],[mid+.13,.32]];
+   }else if(tall){
+     path=bird?[[.10,.144],[.43,.252],[.91,.083]]:[[.18,.535],[.25,.77],[.84,.805]];
+   }else{
+     path=bird?[[.54,.207],[.68,.275],[.88,.092]]:[[.108,.37],[.065,.68],[.362,.77]];
+   }
+   if(Math.random()<.5)path.reverse();
+   const points=path.map(([x,y])=>[width*(x+rand(-.036,.036)),height*(y+rand(-.032,.032))-(first?scrollY:0)]);
+   const duration=rand(990,1460),start=performance.now(),strength=rand(.87,1);
+   const [a,b,c]=points;
+   function stroke(now){
+     const u=clamp((now-start)/duration),t=.42*u+.58*ease(u),r=1-t;
+     const at=k=>a[k]*r*r+2*b[k]*r*t+c[k]*t*t;
+     record(at(0),at(1),strength*(.54+.46*Math.sin(Math.PI*u)));
+     if(u<1)strokeFrame=requestAnimationFrame(stroke);
+     else{strokeFrame=0;planBrush(rand(5100,9400))}
+   }
+   strokeFrame=requestAnimationFrame(stroke);
+ }
+ addEventListener('scroll',()=>planBrush(coarse.matches?1550:5300),{passive:true});
+ addEventListener('pointerdown',()=>planBrush(7300),{passive:true});
+ window.reliefPageChanged=()=>{clear();scheduleLayout();restMenu();planBrush(1350)};
  let resizeTimer;
  addEventListener('resize',()=>{
    clearTimeout(resizeTimer);
    // Mobile browser bars slide in and out during a swipe. Keep the gesture
    // intact and avoid repeatedly reallocating the drawing buffer.
    if(width===innerWidth&&Math.abs(innerHeight-height)<150&&matchMedia('(pointer:coarse)').matches){
-     resizeTimer=setTimeout(()=>{if(height!==innerHeight)resize()},280);
+     resizeTimer=setTimeout(()=>{if(height!==innerHeight)resize(true)},280);
    }else resize();
  },{passive:true});
  addEventListener('pointerdown',e=>{pressed=e.pointerType==='mouse'&&e.button===0},{passive:true});
  for(const name of ['pointerup','pointercancel','blur'])addEventListener(name,()=>{pressed=false},{passive:true});
  addEventListener('pointermove',e=>{
-   if(e.pointerType!=='touch')record(e.clientX,e.clientY);
+   if(e.pointerType!=='touch')trace(e.clientX,e.clientY);
  },{passive:true});
  addEventListener('touchmove',e=>{
    const t=e.touches[0];
-   if(t&&e.touches.length===1)record(t.clientX,t.clientY);
+   if(t&&e.touches.length===1)trace(t.clientX,t.clientY);
  },{passive:true});
  addEventListener('pointerdown',e=>{
-   if(e.pointerType==='touch'&&!e.target.closest('a,button'))record(e.clientX,e.clientY);
+   if(e.pointerType==='touch'&&!e.target.closest('a,button'))trace(e.clientX,e.clientY);
  },{passive:true});
  document.addEventListener('visibilitychange',window.reliefPageChanged);
  reduced.addEventListener('change',window.reliefPageChanged);

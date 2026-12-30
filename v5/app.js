@@ -169,7 +169,8 @@ setInterval(()=>{
  for(const el of previewImages){
   if(!el.isConnected)continue;
   if(el.hasAttribute('data-play'))crossfade(el,stills[activeIndex%stills.length],'Selected work, frame '+(activeIndex%stills.length+1));
-  else if(!el.matches('.refracting,:active')&&el.matches(':hover,:focus-visible')&&matchMedia('(hover:hover)').matches){
+  else if(!el.matches('.refracting,.touch-flow,:active')&&
+    (matchMedia('(hover:none)').matches||el.matches(':hover,:focus-visible'))){
    const p=projects[+el.dataset.preview];
    const i=(Number(el.dataset.sequence||0)+1)%p.preview.length;
    el.dataset.sequence=i;crossfade(el,p.preview[i]);
@@ -206,7 +207,8 @@ function render(restore=0){
  scrollTo(0,restore); cacheScrollNodes();update();
  all('.cover,.montage').forEach(el=>{
    playing.observe(el);
-   if(el.matches('.cover'))el.addEventListener('pointerleave',()=>{
+   if(el.matches('.cover'))el.addEventListener('pointerleave',e=>{
+     if(e.pointerType==='touch')return;
      el.dataset.sequence=0;crossfade(el,projects[+el.dataset.preview].frames[0]);
    });
  });

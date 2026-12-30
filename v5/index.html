@@ -3,11 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<script>
+if(new URLSearchParams(location.search).get('theme')==='black'){
+  document.documentElement.dataset.theme='black';
+}
+</script>
 <title>Kenneth Hang — Design, Film &amp; Animation</title>
 <meta name="description" content="Selected campaigns, moving images and graphic design by Kenneth Hang, a designer, videographer and animator in Hong Kong.">
 <link rel="icon" href="mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="wash.css">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5.1">
 </head>
 <body>
 <div id="load" aria-hidden="true"><img src="mark.svg" alt=""><span>Design, film &amp; animation</span><span id="percent">0</span></div>
@@ -37,11 +42,11 @@
 </form>
 <script src="motifs.js"></script>
 <script src="terrain.js"></script>
-<script src="relief.js"></script>
+<script src="relief.js?v=5.1"></script>
 <script src="sizes.js"></script>
 <script src="projects.js"></script>
-<script src="veil.js"></script>
-<script src="app.js"></script>
-<script src="pen.js"></script>
+<script src="veil.js?v=5.1"></script>
+<script src="app.js?v=5.1"></script>
+<script src="pen.js?v=5.1"></script>
 </body>
 </html>

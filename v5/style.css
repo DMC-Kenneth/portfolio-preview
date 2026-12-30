@@ -645,3 +645,29 @@ body.framed #reading{opacity:.75}
    .feature:focus-within :is(.cover,.summary){opacity:1;transform:none}
  }
 }
+
+/* Charcoal paper keeps the photography and films in their original colours. */
+html[data-theme=black]{--paper:#141414;--ink:#f1f0ed;color-scheme:dark}
+[data-theme=black] .hero h1{color:var(--ink)}
+[data-theme=black] body:not(.open) .grain{filter:invert(1);mix-blend-mode:screen;opacity:.094}
+[data-theme=black] body:not(.framed):not(.open) .mark img,
+[data-theme=black] #load img{filter:invert(1)}
+[data-theme=black] #page :is(.summary,.brief,.caseTitle,.aside,.statement h2,.chapter header,.address,.outro,.actions){
+ text-shadow:0 0 2px #141414c9,0 0 7px #141414b8
+}
+[data-theme=black] :is(.entry span,.rows span,.credits small,.credits p+p,.tools [data-filter]){color:#bdbcb8}
+[data-theme=black] :is(.tools [aria-pressed=true],.tools button:hover,.summary a:hover){color:#fff}
+[data-theme=black] .rows>div{border-color:#ffffff38}
+[data-theme=black] #alert{color:var(--paper)}
+[data-theme=black] dialog{color:var(--ink)}
+[data-theme=black] ::selection{background:#d9d8d3;color:#141414}
+[data-theme=black] #veil{filter:invert(1)}
+[data-theme=black] body.open{background:var(--ink)}
+[data-theme=black] body.open .grain{filter:none;mix-blend-mode:multiply;opacity:.115}
+[data-theme=black] body.open .mark img{filter:none}
+[data-theme=black] #navigation{background:radial-gradient(ellipse 42% 65% at center,#f1f0edaa,transparent)}
+[data-theme=black] .choices a:hover{color:black}
+@media(max-width:800px){
+ [data-theme=black] #rim{background:linear-gradient(to bottom,var(--paper),#141414de 45px,transparent 83px,transparent calc(100% - 85px),#141414ed calc(100% - 48px),var(--paper))}
+}
+body.open .hero .down{visibility:hidden!important}
