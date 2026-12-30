@@ -61,7 +61,13 @@ addEventListener('keydown',e=>{
 addEventListener('resize',resize);resize();
 function selectFromURL(){
  const id=['#scorpion','#raven','#desert'].indexOf(location.hash.toLowerCase());
- choose(Math.max(0,id))
+ choose(Math.max(0,id));
+ if(index<2&&new URLSearchParams(location.search).get('view')==='side'){
+   yaw=index===1?-.16:.09;
+   pitch=index===1?1.47:1.29;
+   zoom=Math.min(w<700?1.09:1.46,w/h*1.38+.48);
+   lx=-.59;ly=-.72;update();
+ }
 }
 addEventListener('hashchange',selectFromURL);
 selectFromURL()

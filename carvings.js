@@ -23,6 +23,9 @@ function createCarvings(gl){
  const vs=`#version 300 es
  precision highp float;
  layout(location=0) in vec3 pos;
+ layout(location=1) in vec3 vertexNormal;
+ uniform highp int part;
+ out vec3 underNormal;
  uniform mat3 orientation;
  uniform vec3 eye,center;
  uniform vec2 origin;
@@ -69,12 +72,14 @@ uniform highp sampler2D scorpion,raven,desert,drift;
 `+projection+`
  float smooth5(float t){t=clamp(t,0.,1.);return t*t*t*(10.+t*(-15.+6.*t));}
  void main(){
-   side=pos.z;grad=vec2(0.);
+   bool overhang=part!=0;
+   side=overhang?0.:pos.z;grad=vec2(0.);
+   underNormal=vec3(0.,0.,1.);
    // The camera and the shadow map use the very same vertices.
    if(studio){
      local=vec3(pos.xy,0.);
-     float z=elevation(pos.xy);
-     float rim=pos.z;
+     float z=overhang?pos.z:elevation(pos.xy);
+     float rim=side;
      if(rim>0.)z=rim<2.5?z-(rim<1.5?.28:1.05):(-9.-rim);
      local.z=z;
      vec2 shift=sign(pos.xy)*step(halfSpan-.01,abs(pos.xy));
@@ -83,7 +88,8 @@ uniform highp sampler2D scorpion,raven,desert,drift;
      world=center+orientation*vec3(pos.xy+pad*shift+lean*curl(z,dz),z)*pitch;
      coverage=1.;
    }else{
-     vec2 xy=origin+pos.xy*pitch;
+     vec4 item=part==1?S:R;
+     vec2 xy=overhang?item.xy+item.z*pos.xy:origin+pos.xy*pitch;
      vec2 uv=xy/size;
      vec2 b=1.25/vec2(textureSize(brush,0));
      float east=textureLod(brush,uv+vec2(b.x,0.),0.).r;
@@ -100,10 +106,32 @@ uniform highp sampler2D scorpion,raven,desert,drift;
      }
      coverage=mix(a,smoothstep(0.,1.,a),.26);
      grad*=.74+1.56*a*(1.-a);
-     float z=a>.001?elevation(xy):0.;
+     float z=0.;
+     if(overhang){
+       // At the root, match the local dune. Further out the tip follows the
+       // shoulder or tail joint instead, leaving clear air above the sand.
+       vec2 root=part==1?vec2(-201.,-90.):vec2(40.,-68.);
+       vec2 anchor=item.xy+item.z*root;
+       float run=part==1?-pos.y-75.:dot(pos.xy,vec2(.754,-.657))-94.;
+       float t=smoothstep(0.,116.,run);
+       vec2 footprint=vec2(1440,960);
+       vec2 flow=.32*wind/footprint;
+       float floorZ=decodeField(textureLod(desert,coord(xy,D,footprint)-flow,0.)).x;
+       float rootZ=decodeField(textureLod(desert,coord(anchor,D,footprint)-flow,0.)).x;
+       z=mix(floorZ,rootZ,t)*D.z*D.w+pos.z*item.z*item.w;
+     }else if(a>.001)z=elevation(xy);
      local=vec3(xy,z);
      float dz;
      world=vec3(xy+lean*curl(z*coverage,dz),z*coverage);
+   }
+   if(overhang){
+     vec3 n=normalize(vertexNormal);
+     float scale=studio?1.:(part==1?S.w:R.w);
+     n.xy=n.xy*(scale*coverage)-grad*local.z*n.z;
+     float derivative;
+     curl(local.z*coverage,derivative);
+     n.z-=derivative*dot(n.xy,lean);
+     underNormal=orientation*normalize(n);
    }
    gl_Position=projectPoint(world,eye);
  }
@@ -144,7 +172,8 @@ uniform highp sampler2D scorpion,raven,desert,drift;
  float elevation(vec2 p){return reliefAt(p).x;}
 
  uniform mat3 orientation;in vec2 grad;in float side;
- in vec3 world,local;
+ in vec3 world,local,underNormal;
+ uniform highp int part;
  in float coverage;
  uniform vec3 eye,light;
  uniform sampler2DShadow shadowMap;
@@ -203,7 +232,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
  }
  void main(){
 
-   vec3 surface=reliefAt(local.xy);
+   vec3 surface=part==0?reliefAt(local.xy):vec3(0.);
    vec2 slope=surface.yz*pow(max(coverage,0.),.82);
    slope+=grad*surface.x*.68;
    // Transform normals with the inverse transpose of the curl.
@@ -212,6 +241,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    if(studio&&D.w>.5)dz=0.;
    vec3 N=normalize(orientation*vec3(-slope,1.+dz*dot(slope,lean)));
    if(studio&&side>.001)N=normalize(-cross(dFdx(world),dFdy(world)));
+   if(part!=0)N=normalize(underNormal);
    vec2 concavity=vec2(dFdx(slope.x),-dFdy(slope.y));
    float ambient=1.-clamp(dot(concavity,vec2(.5)),0.,.24);
    if(studio&&side>.001)ambient=1.;
@@ -247,7 +277,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    float shadeA=under*(1.-smoothstep(-2.,3.,driftZ-cut)*smoothstep(.1,2.7,driftZ));
    float shadeB=texture(basinB,coord(local.xy,R,vec2(670))).r;
    float contact=shadeA*S.w+shadeB*R.w;
-   if(studio&&side>.001)contact=0.;
+   if(part!=0||(studio&&side>.001))contact=0.;
    plume-=.177*contact*detail;
    float direct=clamp((dot(N,L)+.21)/1.21,0.,1.);
    float bounce=dot(N,normalize(vec3(.56,-.47,.82)));
@@ -367,7 +397,52 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    if(i<2)cavityMap(i,height,w,h,sx);
    const tex=texture(5+i,w,h,gl.RGBA,data);
    buffers[i]=tex;
+   if(i<2)freeform(i);
  }
+ // Closed meshes for the rising tail and wing. Both surfaces are drawn
+ // in the same depth and light passes as the bed, including their undersides.
+ const shells=[];
+ function freeform(i){
+   if(shells[i])return shells[i];
+   const [nv,nf,encoded]=undercuts[i];
+   const bytes=Uint8Array.fromBase64?Uint8Array.fromBase64(encoded):Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));
+   const points=new Float32Array(nv*3),normals=new Float32Array(nv*3);
+   const faces=new Uint32Array(nf*3);
+   let at=0;
+   function read(){
+     let n=0,b,k=0;
+     do{b=bytes[at++];n|=(b&127)<<k;k+=7}while(b&128);
+     return n;
+   }
+   for(let t=0;t<points.length;t++){
+     const d=read();
+     points[t]=(t<3?0:points[t-3])+((d>>>1)^-(d&1))/128;
+   }
+   let prev=0;
+   for(let t=0;t<faces.length;t+=3){
+     const a=prev+=read(),b=a+read(),c=a+read();
+     faces[t]=a;faces[t+1]=b;faces[t+2]=c;
+     const x=points[b*3]-points[a*3],y=points[b*3+1]-points[a*3+1],z=points[b*3+2]-points[a*3+2];
+     const u=points[c*3]-points[a*3],v=points[c*3+1]-points[a*3+1],w=points[c*3+2]-points[a*3+2];
+     const dx=y*w-z*v,dy=z*u-x*w,dz=x*v-y*u;
+     const fac=1/Math.sqrt(Math.max(.01,Math.hypot(dx,dy,dz)));
+     for(let j=t;j<t+3;j++){
+       const k=3*faces[j];
+       normals[k]+=dx*fac;normals[k+1]+=dy*fac;normals[k+2]+=dz*fac;
+     }
+   }
+   if(at!==bytes.length)throw Error('Truncated sculpture surface');
+   const vao=gl.createVertexArray();gl.bindVertexArray(vao);
+   for(const [id,data] of [points,normals].entries()){
+     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+     gl.vertexAttribPointer(id,3,gl.FLOAT,false,0,0);gl.enableVertexAttribArray(id);
+   }
+   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,faces,gl.STATIC_DRAW);
+   gl.bindVertexArray(null);
+   return shells[i]={vao,count:faces.length};
+ }
+
  const meshes=new Map();
  function grid(nx,ny,sx,sy,slab){
    const key=[nx,ny,sx,sy,slab].join('/');
@@ -415,6 +490,7 @@ uniform highp sampler2D scorpion,raven,desert,drift;
    const {p,u}=shadow?depth:shade;
    gl.useProgram(p);
    for(let i=0;i<4;i++)upload(i);
+   gl.uniform1i(u.part,0);
    gl.uniform1i(u.studio,studio);gl.uniform1i(u.brush,1);
    gl.uniform2fv(u.size,size);gl.uniform3fv(u.eye,shadow?light:view);gl.uniform3fv(u.band,band);
    gl.uniform1f(u.rangeZ,rangeZ);
@@ -451,6 +527,19 @@ uniform highp sampler2D scorpion,raven,desert,drift;
          gl.drawElements(gl.TRIANGLES,g.count,gl.UNSIGNED_INT,0)
        }
    }
+   gl.frontFace(gl.CW);gl.enable(gl.CULL_FACE);
+   for(let i=0;i<2;i++){
+     if(studio&&items[0][0]!==i)continue;
+     if(!studio){
+       const [x,y,s]=items[i],r=s*355;
+       const [l,t,h,b]=config.clip;
+       if(x+r<l||x-r>h||y+r<t||y-r>b)continue;
+     }
+     const g=freeform(i);
+     gl.uniform1i(u.part,i+1);
+     gl.bindVertexArray(g.vao);gl.drawElements(gl.TRIANGLES,g.count,gl.UNSIGNED_INT,0);
+   }
+   gl.disable(gl.CULL_FACE);gl.frontFace(gl.CCW);
    gl.bindVertexArray(null);
  }
  return {draw,upload};
