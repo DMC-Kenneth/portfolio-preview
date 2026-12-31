@@ -1,0 +1,251 @@
+// Measure the large layouts once. Both arrangements use the same photographs,
+// links and native scroll range, including during a touch momentum scroll.
+function mountSequence(root,rows){
+ const items=rows.map(row=>({
+   row,photo:row.querySelector('.work-drift'),name:row.querySelector('.work-name'),
+   copy:row.querySelector('.work-copy'),credit:row.querySelector('.work-credit'),pinned:row.classList.contains('pinned')
+ }));
+ const clamp=x=>Math.max(0,Math.min(1,x));
+ const smooth=x=>{x=clamp(x);return x*x*(3-2*x)};
+ const px=x=>x.toFixed(2)+'px';
+ let first,pitch,step,view,previous,active,point;
+ let when=0,energy=0,until=0,stamp=0;
+ let lead=0,beat=0,fold=0,trail=0,wake=0;
+ const mix=(a,b,t)=>a+(b-a)*t;
+ const fade=(lo,hi,v)=>smooth((v-lo)/(hi-lo));
+ let cursorX=0,cursorY=0,stacked;
+ function measure(){
+   pitch=rows[0].getBoundingClientRect().height;
+   first=root.offsetTop+rows[0].offsetTop+pitch/2;
+   const w=innerWidth,h=innerHeight,small=w<=700,portrait=w<=1000||w<h;
+   stacked=small;
+   const landscape=h<520&&w>h;
+   step=small?Math.min(w*.21,h*.109):portrait?w*.12:Math.min(w*.0755,h*.128);
+   if(landscape)step=h*.17;
+   const unit=landscape?h*.0184:small?w*.0167:portrait?w*.013:Math.min(w*.01,h*.0178);
+   for(const a of items){
+     const css=getComputedStyle(a.row);
+     const read=k=>parseFloat(css.getPropertyValue('--'+k));
+     a.side=read('side');
+     a.x=a.photo.offsetLeft-a.row.offsetWidth/2;
+     a.y=pitch*read('art-y');
+     a.endX=landscape?read('lane')*w*.0125:small?a.side*w*.37:read('lane')*w*(portrait ? .0146 : .01);
+     a.endY=step*read('lift');
+     a.scale=unit*read('size')/a.photo.offsetWidth;
+     a.width=a.photo.offsetWidth;
+     a.height=a.photo.offsetHeight;
+     a.shiftX??=0;a.shiftY??=0;
+     // In the compact layout the inner lanes pass in front of the type.
+     // Depth is independent of the responsive width of the open photograph.
+     a.depth=1-fade(15.5,22.5,Math.abs(read('lane')));
+     a.half=a.name.offsetWidth/2;
+     a.limit=w*.5-(small?11:20);
+     a.reach=Math.max(0,Math.min(a.width*a.scale*.36,Math.abs(a.endX)-a.half-a.width*a.scale*.77-10));
+     a.emphasis??=0;
+   }
+   previous=null;trail=wake=0;
+ }
+ function select(a){
+   if(active===a)return;
+   active?.row.classList.remove('current');
+   active=a;active?.row.classList.add('current');
+ }
+ // Exact solution of three cascaded dampers for a constant input over dt.
+ // Keeping the three states lets a second flick redirect an opening spread
+ // without discarding the velocity of the previous gesture.
+ function progress(target,dt){
+   const rate=target?10.1+Math.min(2.4,energy*2.2):6.55;
+   const t=rate*dt*.001,e=Math.exp(-t);
+   const a=lead-target,b=beat-target,c=fold-target;
+   lead=target+a*e;
+   beat=target+(b+t*a)*e;
+   fold=clamp(target+(c+t*b+t*t*a*.5)*e);
+   if(Math.max(Math.abs(a),Math.abs(b),Math.abs(c))<.0006)lead=beat=fold=target;
+ }
+ function draw(center,dt,correction=0){
+   // Compress the gaps proportionally. A remote row approaches the frame
+   // gradually rather than covering most of the screen in the last frames.
+   const gap=pitch*Math.pow(step/pitch,fold*(.84+.16*fold));
+   const motion=beat-fold;
+   const release=Math.max(0,-motion);
+   const tracking=Math.tanh(trail/(view*.24));
+   const depthMotion=Math.tanh(wake/(view*.205));
+   // Suppress recoil from isolated notches. Wide, sustained movements
+   // still carry the foreground past the type as the index comes to rest.
+   const momentum=depthMotion*depthMotion;
+   const drift=depthMotion*fade(.29,.91,Math.abs(depthMotion));
+   const index=fade(.41,.95,fold);
+   const near=items[Math.round(center)];
+   const small=innerWidth<=1000;
+   const pointerMix=1-Math.exp(-dt/94);
+   root.classList.toggle('folding',fold>.12);
+   select(point||near);
+   let moving=false;
+   for(let i=0;i<items.length;i++){
+     const a=items[i],d=i-center;
+     const distance=Math.min(1,Math.abs(d)*.34);
+     const outside=fade(.22,1.16,Math.abs(d));
+     const offset=d*gap*(1+release*outside*.78);
+     const edge=view*.5-Math.abs(offset);
+     if(edge < -mix(pitch*.86,step*2.25,fold)){
+       if(!a.away){
+         a.row.style.opacity='0';a.row.style.transform='';a.away=true;
+         a.shiftX=a.shiftY=a.emphasis=0;
+       }
+       continue;
+     }
+     if(a.away){a.row.style.opacity='';a.away=false}
+     const phase=Math.tanh(2.5*offset/view);
+     const over=point===a;
+     const aim=point?Number(over):1-fade(.1,.92,Math.abs(d));
+     const x=over?cursorX*a.reach:0,y=over?cursorY*step*.32:0;
+     a.shiftX=mix(a.shiftX,x,pointerMix);
+     a.shiftY=mix(a.shiftY,y,pointerMix);
+     a.emphasis=mix(a.emphasis,aim,pointerMix);
+     if(fold&&Math.abs(a.emphasis-aim)+Math.abs(a.shiftX-x)+Math.abs(a.shiftY-y)>.005)moving=true;
+
+     // Project the stills around a stable line of type. The foreground
+     // travels with the gesture and the background has a longer response.
+     const z=a.depth;
+     const impulse=mix(drift,tracking,.16+.57*z);
+     const pass=step*(stacked ? .76 : 1);
+     const depthY=pass*(phase*mix(-.74,.53,z)+impulse*mix(.74,-.49,z));
+     const lift=a.endY+depthY+a.shiftY;
+     const travel=clamp(fold+motion*(.19-.35*z));
+     const remaining=clamp(fold+motion*(.28-.15*distance-.16*z)-release*(.08-.57*outside));
+     // Make the last fraction of the enlargement approach full size at
+     // zero speed. Keep the curve continuous when a new scroll reverses it.
+     const zoom=remaining*(1-.48*Math.pow(1-clamp(remaining/.055),2));
+     const parallax=phase*pitch*(stacked ? .034 : .05+.081*z);
+     const carry=drift*pitch*(stacked ? .031 : .042+.052*z);
+     const artY=mix(a.y-parallax+carry,lift,travel);
+     // Ease out of the optical zoom without changing the photo's aspect
+     // ratio. On release the image settles a little later inside the crop.
+     const focus=1+index*((z-.5)*.27+.18*a.emphasis+momentum*(z-.45)*.14);
+     const thumb=a.scale*focus;
+     const scale=mix(Math.pow(thumb,zoom),mix(1,thumb,zoom),release*1.7);
+     const halfWidth=a.width*scale*.5;
+     const sweep=pass*(.12*momentum+.075*phase*impulse)*(.35+.65*z);
+     const lane=Math.min(a.limit-halfWidth,Math.abs(a.endX)+sweep);
+     const dx=(a.side*lane+a.shiftX-a.x)*travel;
+     const inset=release*(.27+.16*z)+momentum*(.043+.065*z);
+     const pan=inset*a.height*.39*Math.tanh(-impulse*1.5-phase*.85);
+     const photoEdge=view*.5-Math.abs(offset+artY);
+     const exposed=small?fade(40,40+Math.min(view*.19,gap*1.14),photoEdge):
+       fade(0,Math.min(view*.23,gap*1.22),photoEdge+.45*a.height*scale);
+     const opacity=mix(.72,.97,z)-momentum*(1-z)*.10;
+     const strength=a.pinned?mix(opacity,1,a.emphasis):a.emphasis;
+     const alpha=exposed*mix(1,strength,index);
+
+     // Fade the description into a moving title. The title reaches the
+     // centre before the gaps finish closing, then clears first on release.
+     const reveal=fade(.19,.75,fold+motion*.57-distance*.085);
+     const room=Math.abs(a.x+dx)-halfWidth-a.half;
+     const name=reveal*fade(small?43:24,small?105:81,edge)*fade(-step*.34,2,room);
+     const copyPhase=fold+motion*.21+release*(.31+outside*1.56);
+     const written=1-fade(.03,.44,copyPhase);
+     const copy=fade(-pitch*.075,pitch*.295,edge)*written;
+     const credit=1-fade(.012,.24,copyPhase);
+     const copyY=phase*pitch*(stacked ? -.026 : .055)+carry*(stacked ? .6 : -.1);
+     const rise=(1-written)*Math.min(28,pitch*.042);
+     const nameX=-a.side*Math.max((1-reveal)*Math.min(step*.39,a.width*.12),Math.min(step*.36,6-room));
+     const nameY=(1-reveal)*step*(.17+.16*phase)+tracking*fold*step*.11;
+     const extra=offset-d*pitch+correction;
+     const row=a.row.style;
+     row.transform=extra?'translate3d(0,'+px(extra)+',0)':'';
+     if(copy||a.copyOn!==false){
+       a.copy.style.opacity=copy.toFixed(3);
+       a.copy.style.translate=px(a.side*fold*step*.34)+' '+px(copyY+rise);
+       a.credit.style.opacity=credit.toFixed(3);
+       a.credit.style.translate='0 '+px(10*(1-credit));
+       a.copy.style.pointerEvents=copy>.32?'auto':'none';
+       a.copyOn=copy>0;
+     }
+     if(name||a.titleOn!==false){
+       a.name.style.opacity=(name*(.48+.52*a.emphasis)).toFixed(3);
+       a.name.style.translate=px(nameX)+' '+px(nameY);
+       a.name.style.pointerEvents=name>.5?'auto':'none';
+       a.titleOn=name>0;
+     }
+     if(inset>.0002||a.cropping){
+       a.cropping=inset>.0002;
+       a.photo.style.setProperty('--photo-pan',a.cropping?
+         'translate3d(0,'+px(pan)+',0) scale('+(1+inset).toFixed(4)+')':'none');
+     }
+     a.photo.style.opacity=alpha.toFixed(3);
+     a.photo.style.pointerEvents=alpha>.27?'auto':'none';
+     a.photo.style.transform='translate3d(calc(-50% + '+px(dx)+'),calc(-50% + '+px(artY)+'),0) scale('+scale.toFixed(5)+')';
+   }
+   return moving;
+ }
+ // Use the page's scroll clock. Subpixel correction cancels rounding
+ // by the browser when it stores the document scroll offset as an integer.
+ function update(scroll,h,now,correction){
+   const dt=stamp?Math.max(0,now-stamp):16;
+   const dy=previous==null?0:scroll-previous;
+   const elapsed=now-when;
+   previous=scroll;view=h;
+   const center=(scroll+h*.5-first)/pitch;
+   if(center< -1.6||center>items.length+.6){
+     point=null;energy=trail=wake=until=stamp=lead=beat=fold=0;
+     if(root.classList.contains('folding'))draw(center,16);
+     return;
+   }
+   if(dy){
+     point=null;when=now;
+     const speed=Math.abs(dy)/h;
+     if(dy*trail<0)energy*=.28;
+     energy=(elapsed>250?0:energy*Math.exp(-elapsed/184))+Math.min(speed,.24);
+     // Enter on the fourth spread. Once folded, the first three names
+     // stay reachable on the way back up until the gesture settles.
+     if(energy>.335&&center>=indexStart-.28&&center<items.length-.35){
+       until=now+680+Math.min(170,energy*145);
+     }else if(until>now&&speed>.003)until=Math.max(until,now+690);
+   }
+   // Discontinuous navigation and resize must not inject a false impulse.
+   // A second low-pass follows changes of direction, including a new
+   // swipe halfway through opening. Both terms decay in wall-clock time.
+   if(Math.abs(dy)>h*.56)trail=wake=0;
+   else{
+     const decay=Math.exp(-dt/108);
+     wake=wake*decay*decay+2*trail*decay*(1-decay);
+     trail=trail*decay+dy;
+   }
+   if(Math.abs(wake)<.18)wake=0;
+   if(Math.abs(trail)<.18)trail=0;
+   if(center>items.length-.42||center<-.42)until=0;
+   const target=now<until?1:0;
+   if(!target)point=null;
+   progress(target,dt);
+   const moving=draw(center,dt,correction);
+   stamp=now;
+   if(trail||wake||fold!==target||moving||target)queueUpdate();
+ }
+ root.addEventListener('pointermove',e=>{
+   // A pointer sample during the return must never restart compression.
+   if(fold<.82||e.pointerType==='touch'||workScrolling()||performance.now()>=until)return;
+   const row=e.target.closest('.work-row');
+   point=row?items[rows.indexOf(row)]:null;
+   if(point){
+     if(e.target.closest('.work-name')){
+       const b=point.name.getBoundingClientRect();
+       cursorX=2*clamp((e.clientX-b.left)/b.width)-1;
+       cursorY=2*clamp((e.clientY-b.top)/b.height)-1;
+     }else cursorX=cursorY=0;
+     until=performance.now()+970;
+   }
+ },{passive:true});
+ root.addEventListener('pointerleave',()=>{point=null});
+ root.addEventListener('keydown',e=>{
+   if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
+   const i=rows.indexOf(e.target.closest('.work-row'));
+   if(i<0)return;
+   e.preventDefault();
+   const n=e.key==='Home'?0:e.key==='End'?rows.length-1:Math.max(0,Math.min(rows.length-1,i+(e.key==='ArrowDown'?1:-1)));
+   rows[n].focus({preventScroll:true});
+   scrollTo({top:first+n*pitch-innerHeight/2,behavior:'smooth'});
+ });
+ measure();
+ return {measure,update,root,start:(i=0)=>Math.round(first+i*pitch-innerHeight*.5),restore(){},
+   destroy(){}};
+}

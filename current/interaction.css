@@ -1,0 +1,219 @@
+/* Native type everywhere except the small circular patch drawn by ink.js. */
+.ink-window{
+ -webkit-mask-image:var(--spot);mask-image:var(--spot);
+ -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
+}
+canvas.paper-surface{display:block;pointer-events:none;max-width:none;touch-action:auto}
+.summary>a:first-child{display:block}
+@media(any-pointer:coarse){
+ .bio p,.brief p,.essay p,.rows,.clients a,.address,.film-sheet header,.archive h1,.cinema-stage h2{
+  touch-action:pan-y pinch-zoom
+ }
+}
+#navigation .choices a:is(:hover,.tracing):not([aria-current]){font-style:normal}
+#navigation .choices a:last-child{font-style:normal}
+#navigation .choices a:is(:hover,.tracing){transform:none}
+html.ink-input,html.ink-input body,html.ink-input body *{cursor:none!important}
+:is(#cursor,.dialog-pen){
+ position:fixed;left:0;top:0;z-index:30;pointer-events:none;user-select:none;
+ color:#fff;mix-blend-mode:difference;opacity:0;transition:opacity .14s;
+ font:500 13px/1 DM,Arial,sans-serif;letter-spacing:-.02em;padding:11px 0 0 12px;
+ text-indent:var(--label-x,0);white-space:nowrap;will-change:transform;
+}
+:is(#cursor,.dialog-pen).visible{opacity:1}
+:is(#cursor,.dialog-pen)::before,:is(#cursor,.dialog-pen)::after{
+ content:'';position:absolute;left:0;top:0;border-radius:50%;pointer-events:none;
+ transform:translate(-50%,-50%);transition:transform .28s cubic-bezier(.2,.7,.2,1),opacity .27s;
+}
+:is(#cursor,.dialog-pen)::before{width:5px;height:5px;background:#fff}
+:is(#cursor,.dialog-pen)::after{
+ width:24px;height:24px;border:1px solid currentColor;
+ opacity:0;transform:translate(-50%,-50%) scale(.25)
+}
+:is(#cursor,.dialog-pen).link::after{opacity:.54;transform:translate(-50%,-50%) scale(1)}
+:is(#cursor,.dialog-pen).link::before{transform:translate(-50%,-50%) scale(.75)}
+:is(#cursor,.dialog-pen).action{mix-blend-mode:normal;text-shadow:0 1px 4px #000,0 0 11px #0009}
+:is(#cursor,.dialog-pen).pull::after{opacity:.72;transform:translate(-50%,-50%) scale(1.4,.68)}
+:is(#cursor,.dialog-pen).fingertip::before{width:7px;height:7px}
+#cursor.fingertip.action,.dialog-pen.fingertip.action{padding-top:0;line-height:1; margin-top:-34px}
+#cursor.fingertip.action::before,.dialog-pen.fingertip.action::before{top:34px}
+@media(hover:hover){
+ .line.under-pen:after{transform-origin:55% 50%;transform:scaleX(.42)}
+ .line.under-pen:not(.clients a),.tools button.under-pen,.contact-links .under-pen,.footline .under-pen,
+ #back.under-pen,#films-link.under-pen,#all.under-pen,#sound.under-pen,.studio button.under-pen{translate:0 -2px}
+ .line,.tools button,.contact-links>*,.footline>*,#back,#films-link,#all,#sound,.studio button{
+  transition:translate .34s cubic-bezier(.2,.7,.2,1),color .25s,opacity .32s;
+ }
+}
+/* Keep the darkroom behind the film strip. The luminous relief stays faint. */
+body.in-cinema .film-dusk{z-index:-3}
+body.in-cinema #relief:not(.inking){filter:invert(1);opacity:.28}
+
+/* The padded surface can paint over the paper. Only the original frame
+   accepts hits, so a moving silhouette cannot trigger more enter/leave events. */
+#page .edge-frame{
+ overflow:visible;clip-path:none!important;transition-property:none;
+ background:transparent;isolation:isolate;
+}
+#page .edge-frame>img{visibility:hidden!important;pointer-events:none}
+#page .edge-frame>.label,#page .edge-frame>span{background:none}
+img.edge-source{opacity:0!important}
+[data-cursor] img,.entry img,.peek img,.next img,.essay img,.bio img,.making img{-webkit-user-drag:none}
+
+/* Project names keep the centre line. The stills occupy independent
+   left/right lanes, so previews never change a row's hit area or height. */
+.jump-index{margin-left:clamp(20px,2.6vw,50px)}
+.work-index{
+ --step:clamp(82px,min(7.55vw,12.8svh),270px);
+ --title:clamp(38px,min(3.65vw,6.2svh),158px);
+ --thumb:min(1vw,1.78svh);
+ position:relative;text-align:center;padding:6svh 0 35svh;
+ color:var(--ink);
+}
+.work-index h2{
+ font:400 clamp(14px,1.04vw,22px)/1.3 DM,Arial,sans-serif;letter-spacing:-.025em;
+ margin-bottom:calc(var(--step)*.58)
+}
+.work-row{
+ display:flex;position:relative;width:fit-content;align-items:center;justify-content:center;
+ height:var(--step);margin:0 auto;font:400 var(--title)/1.06 var(--serif);
+ letter-spacing:-.026em;white-space:nowrap;touch-action:pan-y pinch-zoom;
+ -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;
+}
+.work-name{
+ display:block;position:relative;padding:.12em .08em;color:#898883;
+ transition:color .45s var(--ease);
+}
+.work-row.current .work-name,.work-row:focus-visible .work-name{
+ color:var(--ink);transition-duration:.18s
+}
+.work-index:focus,.work-row:focus-visible{outline:none}
+.work-row:focus-visible .work-name{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:.15em}
+.work-drift{
+ position:absolute;left:calc(50% + var(--lane)*1vw);top:50%;
+ width:calc(var(--size)*var(--thumb));aspect-ratio:1 / var(--shape);
+ transform:translate3d(-50%,calc(-50% + var(--lift)*var(--step)),0);
+ opacity:var(--exposure,1);pointer-events:none;visibility:hidden;
+ transition:visibility 0s .64s;
+}
+.work-frame{
+ width:100%;height:100%;display:block;position:relative;overflow:hidden;
+ opacity:0;transform:scale(.87);clip-path:inset(7% 4% 12%);
+ transition:opacity .58s cubic-bezier(.3,0,.24,1),clip-path .72s var(--ease),transform .82s var(--ease);
+}
+.work-frame img{display:block;width:100%;height:100%;object-fit:cover;transform:scale(1.12);transition:transform .92s var(--ease)}
+.work-row:is(.pinned,.current,.return-work) .work-drift{
+ visibility:visible;pointer-events:auto;transition:none;
+}
+.work-row.pinned .work-frame{opacity:.88;transform:scale(1);clip-path:inset(0)}
+.work-row:is(.current,.return-work) .work-frame{
+ opacity:1;transform:scale(1.14);clip-path:inset(0);
+ transition:opacity .42s var(--ease),clip-path .68s var(--ease),transform .66s var(--ease);
+}
+.work-row:is(.current,.return-work) .work-frame img{transform:scale(1)}
+.work-row.current.tracking .work-frame{transform:scale(1.34)}
+.work-row.current{z-index:1}
+.work-index .work-row.at-rim,.work-index .work-row.at-rim .work-drift{pointer-events:none}
+@media(max-width:1000px){
+ .work-row{scroll-margin-block:115px}
+ .work-row:focus-visible{opacity:1!important}
+}
+body.in-cinema .work-index,body.in-cinema .work-row.current .work-name{color:var(--paper)}
+body.in-cinema .work-name{color:#aaa9a5}
+@media(max-width:1000px),(max-aspect-ratio:1/1){
+ .work-index{--step:clamp(77px,12.3vw,128px);--title:5.18vw;--thumb:1.3vw}
+ .work-drift{left:calc(50% + var(--lane)*1.46vw)}
+}
+@media(max-width:700px){
+ .work-index{--step:clamp(71px,min(21vw,10.6svh),110px);--title:7.6vw;--thumb:1.67vw;padding-bottom:33svh}
+ .work-drift{left:calc(50% + var(--side)*37vw)}
+ .work-row[data-id="barcode"],.work-row[data-id="amoeba"]{font-size:6.7vw}
+ .work-row.current .work-frame,.work-row.current.tracking .work-frame{transform:scale(1.1)}
+ .work-name{padding:10px 2px}
+ .jump-index{margin-left:18px}
+ .aside .line{font-size:13px}
+}
+@media(max-height:520px) and (orientation:landscape){
+ .work-index{--step:17svh;--title:8svh;--thumb:1.84svh}
+ .work-drift{left:calc(50% + var(--lane)*1.25vw)}
+}
+
+/* The project anchors retain their document positions while the photos
+   and names move between the large spreads and the scrolling index. */
+.story{--pitch:clamp(485px,74svh,1200px);padding:3svh 0 21svh}
+.story h2{margin-bottom:0}
+.story .work-row{
+ height:var(--pitch);width:100%;pointer-events:none;white-space:normal;
+ --large:min(45vw,76svh);--shape-open:1.72;--art-x:22vw;--copy-x:25vw;
+ --art-y:0;--copy-y:0;--measure:28vw;
+}
+.story .work-name,.story .work-copy,.story .work-drift{position:absolute;left:50%;top:50%}
+.story .work-name{white-space:nowrap;opacity:0;transform:translate(-50%,-50%);visibility:hidden}
+.story .work-copy{
+ width:var(--measure);text-align:left;pointer-events:auto;
+ transform:translate(calc(-50% - var(--side)*var(--copy-x)),calc(-50% + var(--copy-y)*var(--pitch)));
+}
+.work-intro{display:block;font:400 clamp(26px,min(2.62vw,4.95svh),86px)/1.1 var(--serif);letter-spacing:-.027em;text-wrap:pretty}
+.work-credit{display:flex;align-items:center;gap:.8em;margin-top:1.7em;font:440 clamp(12px,.96vw,20px)/1.3 DM,Arial,sans-serif;letter-spacing:-.015em}
+.work-credit i{width:3px;height:3px;border-radius:100%;background:currentColor}
+.story .work-row .work-drift{
+ width:var(--large);aspect-ratio:var(--shape-open);pointer-events:auto;opacity:1;visibility:visible;
+ transform:translate(-50%,-50%);transition:none
+}
+.story .work-row .work-frame{opacity:1;transform:none;clip-path:none;transition:none}
+.story .work-row .work-frame img{position:absolute;inset:0;transform:var(--photo-pan,none);transition:scale .95s var(--ease)}
+.story .work-frame img.prior{z-index:0;pointer-events:none}
+.story .work-frame img:not(.prior){z-index:1}
+.story:not(.folding) .work-row.under-pen .work-frame img,
+.story:not(.folding) .work-frame.under-pen img{scale:1.04}
+.story.folding .work-row .work-copy{pointer-events:none}
+.story.folding .work-row .work-name{visibility:visible;pointer-events:auto}
+.story .work-row:focus-visible .work-copy{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+.story .work-row.current{z-index:2}
+.story .work-row[data-id=maserati]{--art-y:.055;--copy-y:-.11;--large:min(48vw,79svh);--art-x:19vw}
+.story .work-row[data-id=oops]{--art-y:-.12;--copy-y:.065;--art-x:20vw;--copy-x:24vw;--large:min(40vw,70svh)}
+.story .work-row[data-id=piaget]{--art-x:14vw;--large:min(52vw,86svh);--shape-open:1.95;--copy-x:29vw;--measure:23vw;--copy-y:.14}
+.story .work-row:is([data-id=zentral],[data-id=durex],[data-id=ankh]){
+ --large:min(29vw,39svh);--shape-open:.85;--art-x:25vw;--copy-x:16vw;--copy-y:-.12;--measure:25vw
+}
+.story .work-row[data-id=amoeba]{--large:min(47vw,80svh);--art-y:-.08;--copy-y:.12;--art-x:17vw;--copy-x:27vw;--measure:24vw}
+.story .work-row[data-id=durex]{--art-x:16vw;--copy-x:26vw;--copy-y:.1;--art-y:-.07}
+.story .work-row[data-id="jab-m"]{--large:min(51vw,84svh);--art-x:18vw;--copy-y:-.13;--copy-x:27vw;--measure:25vw}
+.story .work-row[data-id=run2gather]{--large:min(34vw,51svh);--shape-open:1.09;--copy-y:.12;--art-y:-.06;--copy-x:20vw}
+.story .work-row[data-id=evolution]{--copy-y:-.1;--art-x:17vw;--large:min(43vw,70svh)}
+.story .work-row[data-id=wynn]{--art-x:16vw;--large:min(52vw,83svh);--copy-x:28vw;--measure:23vw;--copy-y:.09}
+.story .work-row[data-id=ankh]{--art-x:21vw;--copy-x:21vw;--copy-y:.08}
+.story .work-row[data-id=barcode]{--copy-y:-.11;--art-y:.07;--large:min(39vw,66svh)}
+.story .work-row[data-id=thisisda]{--art-x:16vw;--large:min(44vw,72svh);--copy-y:.1}
+.story .work-row[data-id=archive]{--large:min(44vw,75svh);--art-x:19vw;--copy-y:-.08}
+@media(min-width:701px) and (orientation:portrait){
+ .story{--pitch:54svh}
+ .story .work-row[data-id]{--measure:32vw;--copy-x:24vw;--large:42vw;--art-x:20vw}
+ .story .work-row:is([data-id=zentral],[data-id=durex],[data-id=ankh]){--large:34vw}
+ .story .work-intro{font-size:3.5vw}
+ .story .work-credit{font-size:11px}
+}
+@media(max-width:700px){
+ .story{--pitch:clamp(470px,72svh,760px)}
+ .story .work-row[data-id]{
+  --large:min(82vw,43svh);--art-x:2vw;--art-y:-.17;--copy-x:2vw;
+  --copy-y:.06;--shape-open:1.65;--measure:min(78vw,420px)
+ }
+ .story .work-row:is([data-id=zentral],[data-id=durex],[data-id=ankh],[data-id=run2gather]){
+  --large:min(56vw,30svh);--shape-open:1.02;--art-x:10vw;--art-y:-.2
+ }
+ .story .work-copy{transform:translate(calc(-50% - var(--side)*var(--copy-x)),calc(var(--copy-y)*var(--pitch)))}
+ .story .work-intro{font-size:clamp(24px,6.75vw,34px)}
+ .story .work-credit{font-size:12px;margin-top:1.3em}
+}
+.story .work-row .work-drift{
+ left:calc(50% + var(--side)*var(--art-x));
+ transform:translate(-50%,calc(-50% + var(--art-y)*var(--pitch)))
+}
+.story .work-drift .work-frame.edge-frame canvas{z-index:3}
+.story .work-row .work-name{padding:.1em .08em}
+.story .work-row:focus-visible{outline:none}
+/* The live index interpolates ink density and position in the same frame. */
+.story .work-row .work-name{color:var(--ink);transition:none}
+.story.folding .work-row .work-drift,
+.story.folding .work-row .work-name{will-change:transform,opacity}
