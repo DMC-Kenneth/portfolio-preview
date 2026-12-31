@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f6f6f3">
+<meta name="robots" content="noindex,nofollow">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Kenneth Hang — Design, Film &amp; Animation</title>
+<meta name="description" content="Selected campaigns, moving images and graphic design by Kenneth Hang, a designer, videographer and animator in Hong Kong.">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css?v=cut24">
+<link rel="stylesheet" href="films.css?v=cut24">
+</head>
+<body>
+<div id="load" aria-hidden="true"><img src="mark.svg" alt=""><span>Design, film &amp; animation</span><span id="percent">0</span></div>
+<div id="relief" aria-hidden="true"><canvas></canvas></div><div class="grain" aria-hidden="true"></div>
+<a href="#home" class="mark" aria-label="Kenneth Hang, home"><img src="mark.svg" alt=""></a>
+<button id="back" hidden>Back</button>
+<button id="menu" aria-expanded="false" aria-controls="navigation"><span>Menu</span><i></i></button>
+<a id="all" href="#projects"><i></i><span>All projects</span></a>
+<a id="films-link" href="#films">Films</a>
+<button id="sound" aria-pressed="false"><i><b></b><b></b><b></b><b></b><b></b></i><span>Sound off</span></button>
+<div class="film-dusk" aria-hidden="true"></div>
+<div class="film-shadow" aria-hidden="true"></div>
+<main id="page" tabindex="-1">
+<section class="hero">
+<div class="identity"><div class="typeset">
+<h1>Kenneth <em>Hang</em></h1>
+<p>Graphic Designer <s></s> Videographer <s></s> Animator</p></div>
+</div>
+<button class="down" data-down>Scroll down<i></i></button>
+</section>
+</main>
+<nav id="navigation" aria-label="Main menu" hidden></nav>
+<dialog id="viewer" aria-label="Project gallery"></dialog>
+<div id="reading" aria-hidden="true"></div>
+<div id="rim" aria-hidden="true"></div>
+<div id="alert" role="status"></div>
+<div id="cursor" aria-hidden="true"></div>
+<form hidden name="portfolio-updates" method="POST" data-netlify="true" netlify-honeypot="company">
+<input name="company"><input type="email" name="email">
+</form>
+<script>
+  // Only one mesh set crosses the network. The studio always loads the master.
+  window.castsReady=new Promise(resolve=>{
+    const light=matchMedia('(pointer:coarse)').matches || innerWidth<700 ||
+      navigator.connection?.saveData || navigator.deviceMemory<=4;
+    const tag=document.createElement('script');
+    tag.src=(light?'sculptures-lite.js':'sculptures.js')+'?v=cut24';
+    tag.onload=()=>resolve(typeof sculptures!=='undefined');
+    tag.onerror=()=>resolve(false);
+    document.head.append(tag);
+  });
+</script>
+<script src="motifs.js?v=cut24"></script>
+
+<script src="carvings.js?v=cut24"></script>
+<script src="relief.js?v=cut24"></script>
+<script src="sizes.js?v=cut24"></script>
+<script src="projects.js?v=cut24"></script>
+<script src="films.js?v=cut24"></script>
+<script src="app.js?v=cut24"></script>
+<script src="ink.js?v=cut24"></script>
+<script src="refraction.js?v=cut24"></script>
+</body>
+</html>
