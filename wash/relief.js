@@ -1125,7 +1125,9 @@ void main(){
  for(const type of ['pointerup','pointercancel','blur'])addEventListener(type,()=>{held=false;quiet()},{passive:true});
  for(const type of ['pointermove','scroll','keydown','wheel'])addEventListener(type,quiet,{passive:true});
  document.addEventListener('visibilitychange',()=>{held=false;quiet()});
- document.addEventListener('close',()=>queueMicrotask(quiet),true);
+ // The viewer removes body.modal in its own close handler. A microtask
+ // from the capture phase can still run before that handler in Safari/Chrome.
+ document.getElementById('viewer').addEventListener('close',()=>requestAnimationFrame(quiet));
  addEventListener('pageshow',e=>{if(e.persisted)quiet()});
 
 
